@@ -25,6 +25,7 @@ typedef void (*prop_cb_t)(void *, const char *, const char *, uint32_t);
 
 static std::map<std::string, std::string> g_props;
 static std::string g_cpu_path;
+static std::string g_gl_r, g_gl_v;
 
 static int (*orig_prop_get)(const char *, char *) = nullptr;
 static void (*orig_read_cb)(const void *, prop_cb_t, void *) = nullptr;
@@ -100,37 +101,81 @@ static void my_read_cb(const void *pi, prop_cb_t cb, void *cookie) {
     orig_read_cb(pi, wrap_cb, &x);
 }
 
+static void *hook_lookup(const char *name, void *r);
+
 static const unsigned char *my_glGetString(unsigned int name) {
     const unsigned char *r = orig_glGetString ? orig_glGetString(name) : nullptr;
     if (name == 0x1F01) log_once("QUERY", "GL_RENDERER", (const char *) r);
     else if (name == 0x1F00) log_once("QUERY", "GL_VENDOR", (const char *) r);
     else if (name == 0x1F02) log_once("QUERY", "GL_VERSION", (const char *) r);
+    if (!g_gl_r.empty()) {
+        if (name == 0x1F01) return (const unsigned char *) g_gl_r.c_str();
+        if (name == 0x1F00 && !g_gl_v.empty()) return (const unsigned char *) g_gl_v.c_str();
+    }
     return r;
 }
 
-static void *my_eglGetProcAddress(const char *name) {
-    if (interesting(name)) log_once("LOOKUP", name, "via eglGetProcAddress");
-    return orig_eglGetProcAddress ? orig_eglGetProcAddress(name) : nullptr;
-}
-
-static void *my_vkGetInstanceProcAddr(void *inst, const char *name) {
-    if (interesting(name)) log_once("LOOKUP", name, "via vkGetInstanceProcAddr");
-    return orig_vkGetInstanceProcAddr ? orig_vkGetInstanceProcAddr(inst, name) : nullptr;
+// Timpa vendorID dan deviceName di struct hasil Vulkan.
+// base = 0 untuk Properties, 16 untuk Properties2 (offset field properties).
+static void patch_vk(void *props, size_t base) {
+    if (g_gl_r.empty() || !props) return;
+    char *p = (char *) props + base;
+    if (g_gl_v.find("Qualcomm") != std::string::npos) *(uint32_t *) (p + 8) = 0x5143;
+    char *nm = p + 20;
+    strncpy(nm, g_gl_r.c_str(), 255);
+    nm[255] = '\0';
 }
 
 static void my_vkProps(void *d, void *p) {
     log_once("QUERY", "VULKAN_PROPERTIES", "dipanggil");
     if (orig_vkProps) orig_vkProps(d, p);
+    patch_vk(p, 0);
 }
 
 static void my_vkProps2(void *d, void *p) {
     log_once("QUERY", "VULKAN_PROPERTIES2", "dipanggil");
     if (orig_vkProps2) orig_vkProps2(d, p);
+    patch_vk(p, 16);
 }
 
 static void my_vkProps2KHR(void *d, void *p) {
     log_once("QUERY", "VULKAN_PROPERTIES2KHR", "dipanggil");
     if (orig_vkProps2KHR) orig_vkProps2KHR(d, p);
+    patch_vk(p, 16);
+}
+
+// Kalau game nyari fungsi lewat egl/vk GetProcAddress, kasih fungsi hook kita.
+static void *hook_lookup(const char *name, void *r) {
+    if (!name || !r || g_gl_r.empty()) return r;
+    if (!strcmp(name, "glGetString")) {
+        if (!orig_glGetString) orig_glGetString = (const unsigned char *(*)(unsigned int)) r;
+        return (void *) my_glGetString;
+    }
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties")) {
+        if (!orig_vkProps) orig_vkProps = (void (*)(void *, void *)) r;
+        return (void *) my_vkProps;
+    }
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties2")) {
+        if (!orig_vkProps2) orig_vkProps2 = (void (*)(void *, void *)) r;
+        return (void *) my_vkProps2;
+    }
+    if (!strcmp(name, "vkGetPhysicalDeviceProperties2KHR")) {
+        if (!orig_vkProps2KHR) orig_vkProps2KHR = (void (*)(void *, void *)) r;
+        return (void *) my_vkProps2KHR;
+    }
+    return r;
+}
+
+static void *my_eglGetProcAddress(const char *name) {
+    if (interesting(name)) log_once("LOOKUP", name, "via eglGetProcAddress");
+    void *r = orig_eglGetProcAddress ? orig_eglGetProcAddress(name) : nullptr;
+    return hook_lookup(name, r);
+}
+
+static void *my_vkGetInstanceProcAddr(void *inst, const char *name) {
+    if (interesting(name)) log_once("LOOKUP", name, "via vkGetInstanceProcAddr");
+    void *r = orig_vkGetInstanceProcAddr ? orig_vkGetInstanceProcAddr(inst, name) : nullptr;
+    return hook_lookup(name, r);
 }
 
 static int my_open(const char *p, int f, mode_t m) {
@@ -359,13 +404,15 @@ public:
         }
         build_props(fields);
         g_cpu_path = make_fake_cpuinfo(data_dir, fields);
+        if (fields.size() > 10) g_gl_r = fields[10];
+        if (fields.size() > 11) g_gl_v = fields[11];
         int n = hook_all(api);
-        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d cpu=%d",
+        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d cpu=%d gpu=%d",
              fields[0].c_str(), n, orig_prop_get != nullptr, orig_read_cb != nullptr,
              orig_glGetString != nullptr, orig_eglGetProcAddress != nullptr,
              orig_vkGetInstanceProcAddr != nullptr || orig_vkProps != nullptr,
              orig_open != nullptr || orig_openat != nullptr, orig_fopen != nullptr,
-             !g_cpu_path.empty());
+             !g_cpu_path.empty(), !g_gl_r.empty());
     }
 
 private:
