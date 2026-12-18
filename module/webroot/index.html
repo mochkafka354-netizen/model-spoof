@@ -3,90 +3,135 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Model Spoof</title>
 <style>
-body{margin:0;padding:16px;background:#111;color:#eee;font-family:sans-serif}
-h1{font-size:20px;margin:0 0 8px}
-.tabs{display:flex;gap:8px;margin:8px 0}
-.tabs button{flex:1}
-.card{background:#1b1b1f;padding:12px;border-radius:12px;margin:12px 0}
-input,select,button{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#222;color:#eee;font-size:14px}
-button{background:#5b4bff;border:0}
-button.on{background:#7a6cff}
-button.off{background:#2a2a36}
-button.sm{width:auto;padding:6px 12px;margin-left:6px}
-button.del{background:#933}
-.item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #333;font-size:13px;word-break:break-all}
-small{color:#999}
+:root{--bg:#0f1115;--card:#181b22;--card2:#20242d;--line:#2b303b;--tx:#eef0f4;--mut:#8d93a1;--acc:#7c6cff;--ok:#3ddc97;--warn:#ffb84d;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:sans-serif;font-size:15px;padding:16px 16px 90px}
+h1{font-size:22px;margin:4px 0 2px}
+h2{font-size:16px;margin:0 0 10px}
+.sub{color:var(--mut);font-size:13px;margin:0 0 14px}
+nav{display:flex;gap:6px;background:var(--card);padding:5px;border-radius:14px;margin-bottom:14px}
+nav button{flex:1;padding:10px 0;border:0;border-radius:10px;background:transparent;color:var(--mut);font-size:14px}
+nav button.on{background:var(--acc);color:#fff}
+.card{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}
+.hint{color:var(--mut);font-size:13px;line-height:1.5}
+input,select{width:100%;padding:12px;margin:5px 0 10px;border-radius:10px;border:1px solid var(--line);background:var(--card2);color:var(--tx);font-size:15px}
+label{font-size:12px;color:var(--mut)}
+button{font-size:15px}
+.btn{width:100%;padding:13px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:bold}
+.btn.ghost{background:var(--card2);color:var(--tx)}
+.sm{padding:8px 12px;border:0;border-radius:9px;background:var(--card2);color:var(--tx);font-size:13px;margin-left:6px}
+.sm.go{background:var(--acc);color:#fff}
+.sm.del{background:#3a2226;color:var(--bad)}
+.game{display:flex;flex-direction:column;gap:8px}
+.gtop{display:flex;justify-content:space-between;align-items:flex-start;gap:8px}
+.gname{font-weight:bold;font-size:16px}
+.gpkg{color:var(--mut);font-size:12px;word-break:break-all}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{font-size:12px;padding:4px 9px;border-radius:20px;background:var(--card2);color:var(--mut)}
+.tag.m{color:#b7adff}.tag.c{color:#ffc27a}
+.acts{display:flex;justify-content:flex-end;margin-top:2px}
 .hide{display:none}
-label{font-size:12px;color:#aaa}
-pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:#9f9;max-height:320px;overflow:auto;margin:6px 0 0}
+details{margin-top:4px}
+summary{padding:12px;background:var(--card2);border-radius:12px;font-weight:bold;list-style:none}
+details[open] summary{margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);gap:8px}
+.row:last-child{border-bottom:0}
+.rt{font-size:12px;color:var(--mut);word-break:break-all}
+.badge{display:inline-block;font-size:12px;padding:4px 9px;border-radius:20px;margin:3px 4px 0 0}
+.badge.ok{background:#16352a;color:var(--ok)}
+.badge.no{background:#3a2226;color:var(--bad)}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:#9fe3b5;max-height:300px;overflow:auto;margin:8px 0 0}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;z-index:5}
+#sheet.show{display:flex}
+.sh{background:var(--card);width:100%;border-radius:20px 20px 0 0;padding:16px;max-height:88%;overflow:auto}
+.sg{background:var(--card2);border-radius:10px;margin:-6px 0 10px;overflow:hidden}
+.sg div{padding:10px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.sg div:last-child{border-bottom:0}
+#st{position:fixed;left:16px;right:16px;bottom:16px;background:#2a2f3a;padding:12px 14px;border-radius:12px;font-size:13px;display:none;z-index:9}
+#st.show{display:block}
 </style></head><body>
 <h1>Model Spoof</h1>
-<div class="tabs">
+<p class="sub">Spoof model, chip, dan GPU per game. Cuma berlaku di dalam game, sistem HP nggak diubah.</p>
+<nav>
 <button id="t1" class="on" onclick="tab(1)">Game</button>
-<button id="t2" class="off" onclick="tab(2)">Profil</button>
-<button id="t3" class="off" onclick="tab(3)">Chip</button>
-</div>
+<button id="t2" onclick="tab(2)">Profil</button>
+<button id="t3" onclick="tab(3)">Chip</button>
+<button id="t4" onclick="tab(4)">Log</button>
+</nav>
+
 <div id="p1">
-<div class="card">
-<b>Pasang profil ke game</b>
-<input id="pkg" list="pkgs" placeholder="Package game" autocapitalize="none">
-<datalist id="pkgs"></datalist>
-<label>Profil HP</label>
-<select id="sel"></select>
-<label>Chipset + GPU</label>
-<select id="csel"></select>
-<button onclick="assign()">Pasang</button>
+<button class="btn" onclick="openGame(-1)">+ Tambah game</button>
+<div style="height:12px"></div>
+<div id="alist"></div>
+<div class="card hint"><b>Cara pakai:</b> tambah game, pilih Profil HP dan Chip + GPU, simpan. Tap Run, tunggu sampai menu utama (jangan keluar saat loading), lalu cek tab Log.</div>
 </div>
-<div class="card"><b>Game yang di-spoof</b><div id="alist"></div></div>
-<div class="card">
-<b>Log</b><br><small>Tap Run di game, tunggu sampai lobby, balik ke sini, lalu tap Cek log.</small>
-<button onclick="showLog()">Cek log</button>
-<pre id="lg"></pre>
-</div>
-</div>
+
 <div id="p2" class="hide">
+<div class="card"><h2>Daftar profil HP</h2><div id="plist"></div></div>
+<details id="pd"><summary>+ Tambah / edit profil</summary>
 <div class="card">
-<b>Tambah / edit profil</b>
-<input id="n" placeholder="Nama profil (contoh: Samsung S26 Ultra)">
-<input id="model" placeholder="MODEL">
-<input id="brand" placeholder="BRAND">
-<input id="manu" placeholder="MANUFACTURER">
-<input id="device" placeholder="DEVICE">
-<input id="product" placeholder="PRODUCT (opsional)">
-<b>Chip bawaan profil (opsional)</b>
-<input id="hw" placeholder="HARDWARE">
-<input id="board" placeholder="BOARD">
-<input id="soc" placeholder="SOC_MODEL">
-<input id="socm" placeholder="SOC_MANUFACTURER">
-<button onclick="saveProf()">Simpan profil</button>
-<small>Kolom kosong = tidak diubah.</small>
+<label>Nama profil</label><input id="n" placeholder="contoh: Samsung S22 Ultra">
+<label>MODEL</label><input id="model">
+<label>BRAND</label><input id="brand">
+<label>MANUFACTURER</label><input id="manu">
+<label>DEVICE</label><input id="device">
+<label>PRODUCT (opsional)</label><input id="product">
+<label>Chip bawaan profil (opsional)</label>
+<input id="hw" placeholder="HARDWARE"><input id="board" placeholder="BOARD">
+<input id="soc" placeholder="SOC_MODEL"><input id="socm" placeholder="SOC_MANUFACTURER">
+<button class="btn" onclick="saveProf()">Simpan profil</button>
+<p class="hint">Kolom kosong = tidak diubah.</p>
+</div></details>
 </div>
-<div class="card"><b>Daftar profil</b><div id="plist"></div></div>
-</div>
+
 <div id="p3" class="hide">
+<div class="card"><h2>Daftar chip + GPU</h2><div id="clist"></div></div>
+<details id="cd"><summary>+ Tambah / edit chip</summary>
 <div class="card">
-<b>Tambah / edit preset chip</b>
-<input id="cn" placeholder="Nama chip (contoh: Snapdragon 8 Elite Gen 5)">
-<input id="chw" placeholder="HARDWARE">
-<input id="cboard" placeholder="BOARD">
-<input id="csoc" placeholder="SOC_MODEL">
-<input id="csocm" placeholder="SOC_MANUFACTURER">
-<b>GPU (opsional)</b>
-<input id="cgpu" placeholder="GPU RENDERER (contoh: Adreno (TM) 840)">
-<input id="cgpuv" placeholder="GPU VENDOR (contoh: Qualcomm)">
-<button onclick="saveChip()">Simpan chip</button>
-<small>Kolom kosong = tidak diubah. GPU hanya berlaku kalau preset chip ini dipilih di tab Game.</small>
+<label>Nama chip</label><input id="cn" placeholder="contoh: Snapdragon 8 Elite Gen 5">
+<input id="chw" placeholder="HARDWARE"><input id="cboard" placeholder="BOARD">
+<input id="csoc" placeholder="SOC_MODEL"><input id="csocm" placeholder="SOC_MANUFACTURER">
+<label>GPU (opsional)</label>
+<input id="cgpu" placeholder="GPU RENDERER, contoh: Adreno (TM) 840">
+<input id="cgpuv" placeholder="GPU VENDOR, contoh: Qualcomm">
+<button class="btn" onclick="saveChip()">Simpan chip</button>
+<p class="hint">Kolom kosong = tidak diubah. GPU cuma ikut kalau chip ini dipilih di game.</p>
+</div></details>
 </div>
-<div class="card"><b>Daftar chip</b><div id="clist"></div></div>
+
+<div id="p4" class="hide">
+<div class="card">
+<h2>Status modul</h2>
+<p class="hint">Tap Run di game, tunggu sampai menu utama, lalu tap tombol ini.</p>
+<button class="btn" onclick="showLog()">Cek status</button>
+<div id="sum"></div>
 </div>
-<div id="st"><small>siap</small></div>
+<div class="card"><h2>Log mentah</h2><pre id="lg">(belum dibaca)</pre></div>
+</div>
+
+<div id="sheet" onclick="if(event.target===this)closeSheet()">
+<div class="sh">
+<h2 id="g_title">Tambah game</h2>
+<label>Package game</label>
+<input id="g_pkg" placeholder="ketik untuk cari, contoh: com.ea.gp.fifamobile" autocapitalize="none" oninput="sugg()">
+<div id="g_sg" class="sg hide"></div>
+<label>Profil HP</label><select id="g_prof"></select>
+<label>Chip + GPU</label><select id="g_chip"></select>
+<button class="btn" onclick="saveGame()">Simpan</button>
+<div style="height:8px"></div>
+<button class="btn ghost" onclick="closeSheet()">Batal</button>
+</div></div>
+<div id="st"></div>
+
 <script>
 var DIR='/data/adb/model_spoof';
-var profiles=[],assigns=[],chips=[];
+var profiles=[],assigns=[],chips=[],allPkgs=[],editIdx=-1;
+var NAMES={'com.ea.gp.fifamobile':'FC Mobile','com.mobile.legends':'Mobile Legends','com.mobilelegends.mi':'Mobile Legends (Xiaomi)'};
 function $(i){return document.getElementById(i);}
-function msg(t){$('st').innerHTML='<small>'+t+'</small>';}
-function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
+function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function c(v){return v.replace(/[^\x20-\x7E]/g,'').replace(/\|/g,'').trim();}
+function toast(t){var s=$('st');s.textContent=t;s.className='show';clearTimeout(toast.t);toast.t=setTimeout(function(){s.className='';},4500);}
+function nameOf(p){return NAMES[p]||p.split('.').pop();}
 function exec(cmd){
 return new Promise(function(res){
 var cb='cb_'+Date.now()+Math.floor(Math.random()*1e6);
@@ -105,9 +150,9 @@ return exec('mkdir -p '+DIR+' && echo '+btoa(t)+' | base64 -d > '+DIR+'/'+f);
 async function sync(){
 var cfg=[];
 assigns.forEach(function(a){
-var p=profiles.filter(function(x){return x[0]===a[1];})[0];
-if(!p)return;
-var f=p.slice(1,10);
+var p=null;
+if(a[1]){p=profiles.filter(function(x){return x[0]===a[1];})[0];if(!p)return;}
+var f=p?p.slice(1,10):[];
 while(f.length<9)f.push('');
 f[9]='';f[10]='';
 var ch=a[2]||'';
@@ -122,66 +167,89 @@ var r1=await wr('profiles.txt',profiles);
 var r2=await wr('assign.txt',assigns);
 var r3=await wr('config.txt',cfg);
 var r4=await wr('chips.txt',chips);
-msg(r1.code===0&&r2.code===0&&r3.code===0&&r4.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+(r3.err||r4.err));
+toast(r1.code===0&&r2.code===0&&r3.code===0&&r4.code===0?'Tersimpan. Tutup paksa game lalu buka lagi.':'Gagal menyimpan: '+(r3.err||r4.err));
 }
 function tab(n){
-for(var i=1;i<=3;i++){
-$('p'+i).className=n==i?'':'hide';
-$('t'+i).className=n==i?'on':'off';
+for(var i=1;i<=4;i++){$('p'+i).className=n==i?'':'hide';$('t'+i).className=n==i?'on':'';}
+window.scrollTo(0,0);
 }
+function fillSel(){
+var s='<option value="">Model HP asli (tidak diubah)</option>';
+profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
+$('g_prof').innerHTML=s;
+s='<option value="">Ikuti profil (kosong = chip asli)</option><option value="-">Chip asli (tidak diubah)</option>';
+chips.forEach(function(k){s+='<option value="'+e(k[0])+'">'+e(k[0])+'</option>';});
+$('g_chip').innerHTML=s;
 }
-function chipLabel(ch){
-if(!ch)return 'chip: ikuti profil';
-if(ch==='-')return 'chip: tanpa spoof';
-return 'chip: '+ch;
+function chipText(ch){
+if(!ch)return 'Ikuti profil';
+if(ch==='-')return 'Chip asli';
+return ch;
 }
 function render(){
-var s='';
-profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
-$('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
-s='<option value="">Ikuti profil</option><option value="-">Tanpa spoof chip</option>';
-chips.forEach(function(k){s+='<option value="'+e(k[0])+'">'+e(k[0])+'</option>';});
-$('csel').innerHTML=s;
+fillSel();
 var h='';
 assigns.forEach(function(a,i){
-h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+' / '+e(chipLabel(a[2]||''))+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
+h+='<div class="card game"><div class="gtop"><div><div class="gname">'+e(nameOf(a[0]))+'</div><div class="gpkg">'+e(a[0])+'</div></div></div>'
++'<div class="tags"><span class="tag m">Model: '+e(a[1]||'asli')+'</span><span class="tag c">Chip+GPU: '+e(chipText(a[2]||''))+'</span></div>'
++'<div class="acts"><button class="sm go" onclick="runA('+i+')">Run</button><button class="sm" onclick="openGame('+i+')">Edit</button><button class="sm del" onclick="delA('+i+')">Hapus</button></div></div>';
 });
-$('alist').innerHTML=h||'<small>Belum ada game</small>';
+$('alist').innerHTML=h||'<div class="card hint">Belum ada game. Tap "+ Tambah game".</div>';
 h='';
 profiles.forEach(function(p,i){
-h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+' / chip: '+e(p[6]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
+h+='<div class="row"><div><b>'+e(p[0])+'</b><div class="rt">'+e(p[1]||'-')+' / '+e(p[2]||'-')+' / chip: '+e(p[8]||'-')+'</div></div><div><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></div></div>';
 });
-$('plist').innerHTML=h||'<small>Belum ada profil</small>';
+$('plist').innerHTML=h||'<p class="hint">Belum ada profil.</p>';
 h='';
 chips.forEach(function(k,i){
-h+='<div class="item"><span>'+e(k[0])+'<br><small>'+e(k[1]||'-')+' / '+e(k[2]||'-')+' / '+e(k[3]||'-')+' / '+e(k[4]||'-')+'<br>GPU: '+e(k[5]||'-')+' / '+e(k[6]||'-')+'</small></span><span><button class="sm" onclick="editC('+i+')">Edit</button><button class="sm del" onclick="delC('+i+')">Hapus</button></span></div>';
+h+='<div class="row"><div><b>'+e(k[0])+'</b><div class="rt">'+e(k[1]||'-')+' / '+e(k[2]||'-')+' / '+e(k[3]||'-')+' / '+e(k[4]||'-')+'<br>GPU: '+e(k[5]||'-')+' / '+e(k[6]||'-')+'</div></div><div><button class="sm" onclick="editC('+i+')">Edit</button><button class="sm del" onclick="delC('+i+')">Hapus</button></div></div>';
 });
-$('clist').innerHTML=h||'<small>Belum ada chip</small>';
+$('clist').innerHTML=h||'<p class="hint">Belum ada chip.</p>';
 }
-async function assign(){
-var p=c($('pkg').value),pr=$('sel').value,ch=$('csel').value;
-if(!p){msg('package wajib diisi');return;}
-if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
+function openGame(i){
+editIdx=i;
+var a=i>=0?assigns[i]:['','',''];
+fillSel();
+$('g_pkg').value=a[0];
+$('g_prof').value=a[1]||'';
+$('g_chip').value=a[2]||'';
+$('g_title').textContent=i>=0?'Edit game':'Tambah game';
+$('sheet').className='show';
+sugg();
+}
+function closeSheet(){$('sheet').className='';}
+function sugg(){
+var q=$('g_pkg').value.toLowerCase().trim();
+var box=$('g_sg');
+if(!q){box.className='sg hide';return;}
+var m=allPkgs.filter(function(p){return p.toLowerCase().indexOf(q)>=0||nameOf(p).toLowerCase().indexOf(q)>=0;});
+if(m.length===1&&m[0].toLowerCase()===q){box.className='sg hide';return;}
+m=m.slice(0,6);
+if(!m.length){box.className='sg hide';return;}
+var h='';
+m.forEach(function(p,i){h+='<div onclick="pick('+allPkgs.indexOf(p)+')">'+e(nameOf(p))+'<br><span class="rt">'+e(p)+'</span></div>';});
+box.innerHTML=h;box.className='sg';
+}
+function pick(i){$('g_pkg').value=allPkgs[i];$('g_sg').className='sg hide';}
+async function saveGame(){
+var p=c($('g_pkg').value);
+if(!/^[A-Za-z0-9._]+$/.test(p)){toast('Package belum diisi atau tidak valid');return;}
+var pr=$('g_prof').value,ch=$('g_chip').value;
+if(editIdx>=0)assigns.splice(editIdx,1);
 assigns=assigns.filter(function(a){return a[0]!==p;});
 assigns.push([p,pr,ch]);
-render();await sync();
+closeSheet();render();await sync();
 }
 async function runA(i){
 var p=assigns[i][0].replace(/[^A-Za-z0-9._]/g,'');
-msg('menjalankan '+e(p)+'...');
+toast('Membuka '+nameOf(p)+'. Tunggu sampai menu utama, lalu cek tab Log.');
 var r=await exec('logcat -c; am force-stop '+p+' && sleep 1 && monkey -p '+p+' -c android.intent.category.LAUNCHER 1');
-msg(r.code===0?'dibuka: '+e(p)+'. Tunggu sampai lobby, lalu tap Cek log.':'gagal: '+e(r.err||r.out));
-}
-async function showLog(){
-$('lg').textContent='membaca log...';
-var r=await exec('logcat -d | grep ModelSpoof | tail -60');
-var t=r.out.trim();
-$('lg').textContent=t||'(kosong: belum ada baris ModelSpoof)';
+if(r.code!==0)toast('Gagal membuka game: '+(r.err||r.out));
 }
 async function delA(i){assigns.splice(i,1);render();await sync();}
 async function saveProf(){
 var n=c($('n').value);
-if(!n){msg('nama profil wajib diisi');return;}
+if(!n){toast('Nama profil wajib diisi');return;}
 var row=[n,c($('model').value),c($('brand').value),c($('manu').value),c($('device').value),c($('product').value),c($('hw').value),c($('board').value),c($('soc').value),c($('socm').value)];
 profiles=profiles.filter(function(p){return p[0]!==n;});
 profiles.push(row);
@@ -192,17 +260,17 @@ var p=profiles[i];
 $('n').value=p[0]||'';$('model').value=p[1]||'';$('brand').value=p[2]||'';
 $('manu').value=p[3]||'';$('device').value=p[4]||'';$('product').value=p[5]||'';
 $('hw').value=p[6]||'';$('board').value=p[7]||'';$('soc').value=p[8]||'';$('socm').value=p[9]||'';
-tab(2);window.scrollTo(0,0);
+$('pd').open=true;
 }
 async function delP(i){
 var n=profiles[i][0];
 profiles.splice(i,1);
-assigns=assigns.filter(function(a){return a[1]!==n;});
+assigns.forEach(function(a){if(a[1]===n)a[1]='';});
 render();await sync();
 }
 async function saveChip(){
 var n=c($('cn').value);
-if(!n||n==='-'){msg('nama chip wajib diisi');return;}
+if(!n||n==='-'){toast('Nama chip wajib diisi');return;}
 var row=[n,c($('chw').value),c($('cboard').value),c($('csoc').value),c($('csocm').value),c($('cgpu').value),c($('cgpuv').value)];
 chips=chips.filter(function(k){return k[0]!==n;});
 chips.push(row);
@@ -212,7 +280,7 @@ function editC(i){
 var k=chips[i];
 $('cn').value=k[0]||'';$('chw').value=k[1]||'';$('cboard').value=k[2]||'';
 $('csoc').value=k[3]||'';$('csocm').value=k[4]||'';$('cgpu').value=k[5]||'';$('cgpuv').value=k[6]||'';
-tab(3);window.scrollTo(0,0);
+$('cd').open=true;
 }
 async function delC(i){
 var n=chips[i][0];
@@ -220,14 +288,34 @@ chips.splice(i,1);
 assigns.forEach(function(a){if(a[2]===n)a[2]='';});
 render();await sync();
 }
+function badge(ok,t){return '<span class="badge '+(ok?'ok':'no')+'">'+(ok?'\u2713 ':'\u2717 ')+e(t)+'</span>';}
+async function showLog(){
+$('lg').textContent='membaca log...';
+var r=await exec('logcat -d | grep ModelSpoof | tail -80');
+var t=r.out.trim();
+$('lg').textContent=t||'(kosong: belum ada baris ModelSpoof)';
+var h='';
+assigns.forEach(function(a){
+var seen=t.indexOf('cek app: '+a[0])>=0;
+var line='';
+t.split('\n').forEach(function(l){if(l.indexOf('spoof dipasang untuk '+a[0])>=0)line=l;});
+var cpu=/cpu=1/.test(line),gpu=/gpu=1/.test(line);
+h+='<div style="margin-top:10px"><b>'+e(nameOf(a[0]))+'</b><br>'+badge(seen,'Modul masuk')+badge(!!line,'Spoof aktif')+badge(cpu,'CPU')+badge(gpu,'GPU')+'</div>';
+});
+$('sum').innerHTML=h||'<p class="hint">Belum ada game.</p>';
+}
 async function pkgs(){
 var r=await exec('pm list packages -3');
-var h='';
+allPkgs=[];
 r.out.split('\n').forEach(function(l){
 l=l.replace('package:','').trim();
-if(l)h+='<option value="'+e(l)+'">';
+if(l)allPkgs.push(l);
 });
-$('pkgs').innerHTML=h;
+Object.keys(NAMES).forEach(function(k){if(allPkgs.indexOf(k)<0&&false)allPkgs.push(k);});
+allPkgs.sort(function(a,b){
+var x=NAMES[a]?0:1,y=NAMES[b]?0:1;
+return x!==y?x-y:a<b?-1:1;
+});
 }
 async function init(){
 profiles=await rd('profiles.txt');
@@ -246,6 +334,7 @@ chips.forEach(function(k){
 while(k.length<7)k.push('');
 if(k[0]==='Snapdragon 8 Elite Gen 5'&&!k[5]){k[5]='Adreno (TM) 840';k[6]='Qualcomm';dirty=true;}
 });
+assigns.forEach(function(a){while(a.length<3)a.push('');});
 if(dirty)await sync();
 render();pkgs();
 }
