@@ -23,7 +23,6 @@ small{color:#999}
 <button id="t1" class="on" onclick="tab(1)">Game</button>
 <button id="t2" class="off" onclick="tab(2)">Profil</button>
 </div>
-
 <div id="p1">
 <div class="card">
 <b>Pasang profil ke game</b>
@@ -34,7 +33,6 @@ small{color:#999}
 </div>
 <div class="card"><b>Game yang di-spoof</b><div id="alist"></div></div>
 </div>
-
 <div id="p2" class="hide">
 <div class="card">
 <b>Tambah / edit profil</b>
@@ -44,14 +42,17 @@ small{color:#999}
 <input id="manu" placeholder="MANUFACTURER">
 <input id="device" placeholder="DEVICE">
 <input id="product" placeholder="PRODUCT (opsional)">
+<b>Chip (opsional)</b>
+<input id="hw" placeholder="HARDWARE">
+<input id="board" placeholder="BOARD">
+<input id="soc" placeholder="SOC_MODEL">
+<input id="socm" placeholder="SOC_MANUFACTURER">
 <button onclick="saveProf()">Simpan profil</button>
 <small>Kolom kosong = tidak diubah.</small>
 </div>
 <div class="card"><b>Daftar profil</b><div id="plist"></div></div>
 </div>
-
 <div id="st"><small>siap</small></div>
-
 <script>
 var DIR='/data/adb/model_spoof';
 var profiles=[],assigns=[];
@@ -60,102 +61,107 @@ function msg(t){$('st').innerHTML='<small>'+t+'</small>';}
 function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
 function c(v){return v.replace(/[^\x20-\x7E]/g,'').replace(/\|/g,'').trim();}
 function exec(cmd){
-  return new Promise(function(res){
-    var cb='cb_'+Date.now()+Math.floor(Math.random()*1e6);
-    window[cb]=function(code,out,err){delete window[cb];res({code:code,out:out||'',err:err||''});};
-    ksu.exec(cmd,'{}',cb);
-  });
+ return new Promise(function(res){
+ var cb='cb_'+Date.now()+Math.floor(Math.random()*1e6);
+ window[cb]=function(code,out,err){delete window[cb];res({code:code,out:out||'',err:err||''});};
+ ksu.exec(cmd,'{}',cb);
+ });
 }
 async function rd(f){
-  var r=await exec('cat '+DIR+'/'+f+' 2>/dev/null');
-  return r.out.split('\n').map(function(s){return s.trim();}).filter(function(s){return s&&s[0]!=='#';}).map(function(s){return s.split('|');});
+ var r=await exec('cat '+DIR+'/'+f+' 2>/dev/null');
+ return r.out.split('\n').map(function(s){return s.trim();}).filter(function(s){return s&&s[0]!=='#';}).map(function(s){return s.split('|');});
 }
 async function wr(f,rows){
-  var t=rows.map(function(r){return r.join('|');}).join('\n')+'\n';
-  return exec('mkdir -p '+DIR+' && echo '+btoa(t)+' | base64 -d > '+DIR+'/'+f);
+ var t=rows.map(function(r){return r.join('|');}).join('\n')+'\n';
+ return exec('mkdir -p '+DIR+' && echo '+btoa(t)+' | base64 -d > '+DIR+'/'+f);
 }
 async function sync(){
-  var cfg=[];
-  assigns.forEach(function(a){
-    var p=profiles.filter(function(x){return x[0]===a[1];})[0];
-    if(p)cfg.push([a[0]].concat(p.slice(1,6)));
-  });
-  var r1=await wr('profiles.txt',profiles);
-  var r2=await wr('assign.txt',assigns);
-  var r3=await wr('config.txt',cfg);
-  msg(r1.code===0&&r2.code===0&&r3.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+r3.err);
+ var cfg=[];
+ assigns.forEach(function(a){
+ var p=profiles.filter(function(x){return x[0]===a[1];})[0];
+ if(p){
+ var f=p.slice(1,10);
+ while(f.length<9)f.push('');
+ cfg.push([a[0]].concat(f));
+ }
+ });
+ var r1=await wr('profiles.txt',profiles);
+ var r2=await wr('assign.txt',assigns);
+ var r3=await wr('config.txt',cfg);
+ msg(r1.code===0&&r2.code===0&&r3.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+r3.err);
 }
 function tab(n){
-  $('p1').className=n==1?'':'hide';$('p2').className=n==2?'':'hide';
-  $('t1').className=n==1?'on':'off';$('t2').className=n==2?'on':'off';
+ $('p1').className=n==1?'':'hide';$('p2').className=n==2?'':'hide';
+ $('t1').className=n==1?'on':'off';$('t2').className=n==2?'on':'off';
 }
 function render(){
-  var s='';
-  profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
-  $('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
-  var h='';
-  assigns.forEach(function(a,i){
-    h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
-  });
-  $('alist').innerHTML=h||'<small>Belum ada game</small>';
-  h='';
-  profiles.forEach(function(p,i){
-    h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
-  });
-  $('plist').innerHTML=h||'<small>Belum ada profil</small>';
+ var s='';
+ profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
+ $('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
+ var h='';
+ assigns.forEach(function(a,i){
+ h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
+ });
+ $('alist').innerHTML=h||'<small>Belum ada game</small>';
+ h='';
+ profiles.forEach(function(p,i){
+ h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+' / chip: '+e(p[6]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
+ });
+ $('plist').innerHTML=h||'<small>Belum ada profil</small>';
 }
 async function assign(){
-  var p=c($('pkg').value),pr=$('sel').value;
-  if(!p){msg('package wajib diisi');return;}
-  if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
-  assigns=assigns.filter(function(a){return a[0]!==p;});
-  assigns.push([p,pr]);
-  render();await sync();
+ var p=c($('pkg').value),pr=$('sel').value;
+ if(!p){msg('package wajib diisi');return;}
+ if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
+ assigns=assigns.filter(function(a){return a[0]!==p;});
+ assigns.push([p,pr]);
+ render();await sync();
 }
 async function runA(i){
-  var p=assigns[i][0].replace(/[^A-Za-z0-9._]/g,'');
-  msg('menjalankan '+e(p)+'...');
-  var r=await exec('am force-stop '+p+' && sleep 1 && monkey -p '+p+' -c android.intent.category.LAUNCHER 1');
-  msg(r.code===0?'dibuka: '+e(p):'gagal: '+e(r.err||r.out));
+ var p=assigns[i][0].replace(/[^A-Za-z0-9._]/g,'');
+ msg('menjalankan '+e(p)+'...');
+ var r=await exec('am force-stop '+p+' && sleep 1 && monkey -p '+p+' -c android.intent.category.LAUNCHER 1');
+ msg(r.code===0?'dibuka: '+e(p):'gagal: '+e(r.err||r.out));
 }
 async function delA(i){assigns.splice(i,1);render();await sync();}
 async function saveProf(){
-  var n=c($('n').value);
-  if(!n){msg('nama profil wajib diisi');return;}
-  var row=[n,c($('model').value),c($('brand').value),c($('manu').value),c($('device').value),c($('product').value)];
-  profiles=profiles.filter(function(p){return p[0]!==n;});
-  profiles.push(row);
-  render();await sync();
+ var n=c($('n').value);
+ if(!n){msg('nama profil wajib diisi');return;}
+ var row=[n,c($('model').value),c($('brand').value),c($('manu').value),c($('device').value),c($('product').value),c($('hw').value),c($('board').value),c($('soc').value),c($('socm').value)];
+ profiles=profiles.filter(function(p){return p[0]!==n;});
+ profiles.push(row);
+ render();await sync();
 }
 function editP(i){
-  var p=profiles[i];
-  $('n').value=p[0]||'';$('model').value=p[1]||'';$('brand').value=p[2]||'';
-  $('manu').value=p[3]||'';$('device').value=p[4]||'';$('product').value=p[5]||'';
-  window.scrollTo(0,0);
+ var p=profiles[i];
+ $('n').value=p[0]||'';$('model').value=p[1]||'';$('brand').value=p[2]||'';
+ $('manu').value=p[3]||'';$('device').value=p[4]||'';$('product').value=p[5]||'';
+ $('hw').value=p[6]||'';$('board').value=p[7]||'';$('soc').value=p[8]||'';$('socm').value=p[9]||'';
+ tab(2);window.scrollTo(0,0);
 }
 async function delP(i){
-  var n=profiles[i][0];
-  profiles.splice(i,1);
-  assigns=assigns.filter(function(a){return a[1]!==n;});
-  render();await sync();
+ var n=profiles[i][0];
+ profiles.splice(i,1);
+ assigns=assigns.filter(function(a){return a[1]!==n;});
+ render();await sync();
 }
 async function pkgs(){
-  var r=await exec('pm list packages -3');
-  var h='';
-  r.out.split('\n').forEach(function(l){
-    l=l.replace('package:','').trim();
-    if(l)h+='<option value="'+e(l)+'">';
-  });
-  $('pkgs').innerHTML=h;
+ var r=await exec('pm list packages -3');
+ var h='';
+ r.out.split('\n').forEach(function(l){
+ l=l.replace('package:','').trim();
+ if(l)h+='<option value="'+e(l)+'">';
+ });
+ $('pkgs').innerHTML=h;
 }
 async function init(){
-  profiles=await rd('profiles.txt');
-  assigns=await rd('assign.txt');
-  if(!profiles.length){
-    profiles=[['Infinix GT 50 Pro','X6891','INFINIX','INFINIX','Infinix-X6891','']];
-    await sync();
-  }
-  render();pkgs();
+ profiles=await rd('profiles.txt');
+ assigns=await rd('assign.txt');
+ if(!profiles.length){
+ profiles=[['Infinix GT 50 Pro','X6891','INFINIX','INFINIX','Infinix-X6891','','','','','']];
+ await sync();
+ }
+ render();pkgs();
 }
 init();
 </script></body></html>
