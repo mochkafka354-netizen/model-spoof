@@ -18,8 +18,13 @@
 
 static const char *CONFIG_PATH = "/data/adb/model_spoof/config.txt";
 
+typedef void (*prop_cb_t)(void *, const char *, const char *, uint32_t);
+
 static std::map<std::string, std::string> g_props;
 static int (*orig_prop_get)(const char *, char *) = nullptr;
+static void (*orig_read_cb)(const void *, prop_cb_t, void *) = nullptr;
+
+struct CbCtx { prop_cb_t cb; void *cookie; };
 
 static int my_prop_get(const char *name, char *value) {
     if (name && value) {
@@ -31,6 +36,21 @@ static int my_prop_get(const char *name, char *value) {
         }
     }
     return orig_prop_get ? orig_prop_get(name, value) : 0;
+}
+
+static void wrap_cb(void *c, const char *name, const char *value, uint32_t serial) {
+    CbCtx *x = (CbCtx *) c;
+    if (name) {
+        auto it = g_props.find(name);
+        if (it != g_props.end()) value = it->second.c_str();
+    }
+    x->cb(x->cookie, name, value, serial);
+}
+
+static void my_read_cb(const void *pi, prop_cb_t cb, void *cookie) {
+    if (!orig_read_cb) return;
+    CbCtx x{cb, cookie};
+    orig_read_cb(pi, wrap_cb, &x);
 }
 
 static bool write_all(int fd, const void *b, size_t n) {
@@ -128,6 +148,8 @@ static int hook_all(zygisk::Api *api) {
         if (!seen.insert({dev, (ino_t) ino}).second) continue;
         api->pltHookRegister(dev, (ino_t) ino, "__system_property_get",
                              (void *) my_prop_get, (void **) &orig_prop_get);
+        api->pltHookRegister(dev, (ino_t) ino, "__system_property_read_callback",
+                             (void *) my_read_cb, (void **) &orig_read_cb);
     }
     fclose(fp);
     if (!api->pltHookCommit()) LOGI("pltHookCommit gagal");
@@ -176,7 +198,8 @@ public:
         }
         build_props(fields);
         int n = hook_all(api);
-        LOGI("spoof dipasang untuk %s, hook prop di %d lib", fields[0].c_str(), n);
+        LOGI("spoof dipasang untuk %s, hook prop di %d lib, get=%d cb=%d",
+             fields[0].c_str(), n, orig_prop_get != nullptr, orig_read_cb != nullptr);
     }
 
 private:
