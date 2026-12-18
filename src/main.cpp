@@ -21,6 +21,7 @@ static bool write_all(int fd, const void *b, size_t n) {
     }
     return true;
 }
+
 static bool read_all(int fd, void *b, size_t n) {
     char *p = (char *) b;
     while (n > 0) {
@@ -30,16 +31,19 @@ static bool read_all(int fd, void *b, size_t n) {
     }
     return true;
 }
+
 static bool send_str(int fd, const std::string &s) {
     uint32_t len = s.size();
     return write_all(fd, &len, sizeof(len)) && (len == 0 || write_all(fd, s.data(), len));
 }
+
 static bool recv_str(int fd, std::string &s) {
     uint32_t len = 0;
     if (!read_all(fd, &len, sizeof(len)) || len > 4096) return false;
     s.assign(len, '\0');
     return len == 0 || read_all(fd, &s[0], len);
 }
+
 static std::vector<std::string> split(const std::string &s, char d) {
     std::vector<std::string> out;
     std::string cur;
@@ -51,7 +55,6 @@ static std::vector<std::string> split(const std::string &s, char d) {
     return out;
 }
 
-// Jalan sebagai root: baca config, cari baris untuk package ini
 static void companion_handler(int fd) {
     std::string pkg;
     if (!recv_str(fd, pkg)) return;
@@ -81,9 +84,9 @@ public:
         size_t c = pkg.find(':');
         if (c != std::string::npos) pkg.resize(c);
         if (pkg.empty()) { unload(); return; }
-
+        LOGI("cek app: %s", pkg.c_str());
         int fd = api->connectCompanion();
-        if (fd < 0) { unload(); return; }
+        if (fd < 0) { LOGI("companion gagal"); unload(); return; }
         std::string line;
         bool ok = send_str(fd, pkg) && recv_str(fd, line);
         close(fd);
@@ -96,8 +99,9 @@ public:
         if (!active) return;
         jclass build = env->FindClass("android/os/Build");
         if (!build) { env->ExceptionClear(); return; }
-        const char *names[] = {"MODEL", "BRAND", "MANUFACTURER", "DEVICE", "PRODUCT"};
-        for (size_t i = 0; i < 5; i++) {
+        const char *names[] = {"MODEL", "BRAND", "MANUFACTURER", "DEVICE", "PRODUCT",
+                               "HARDWARE", "BOARD", "SOC_MODEL", "SOC_MANUFACTURER"};
+        for (size_t i = 0; i < 9; i++) {
             size_t idx = i + 1;
             if (idx >= fields.size() || fields[idx].empty()) continue;
             jfieldID fid = env->GetStaticFieldID(build, names[i], "Ljava/lang/String;");
