@@ -18,6 +18,7 @@ button.del{background:#933}
 small{color:#999}
 .hide{display:none}
 label{font-size:12px;color:#aaa}
+pre{white-space:pre-wrap;word-break:break-all;font-size:11px;color:#9f9;max-height:320px;overflow:auto;margin:6px 0 0}
 </style></head><body>
 <h1>Model Spoof</h1>
 <div class="tabs">
@@ -32,11 +33,16 @@ label{font-size:12px;color:#aaa}
 <datalist id="pkgs"></datalist>
 <label>Profil HP</label>
 <select id="sel"></select>
-<label>Chipset</label>
+<label>Chipset + GPU</label>
 <select id="csel"></select>
 <button onclick="assign()">Pasang</button>
 </div>
 <div class="card"><b>Game yang di-spoof</b><div id="alist"></div></div>
+<div class="card">
+<b>Log</b><br><small>Tap Run di game, tunggu sampai lobby, balik ke sini, lalu tap Cek log.</small>
+<button onclick="showLog()">Cek log</button>
+<pre id="lg"></pre>
+</div>
 </div>
 <div id="p2" class="hide">
 <div class="card">
@@ -65,8 +71,11 @@ label{font-size:12px;color:#aaa}
 <input id="cboard" placeholder="BOARD">
 <input id="csoc" placeholder="SOC_MODEL">
 <input id="csocm" placeholder="SOC_MANUFACTURER">
+<b>GPU (opsional)</b>
+<input id="cgpu" placeholder="GPU RENDERER (contoh: Adreno (TM) 840)">
+<input id="cgpuv" placeholder="GPU VENDOR (contoh: Qualcomm)">
 <button onclick="saveChip()">Simpan chip</button>
-<small>Kolom kosong = tidak diubah.</small>
+<small>Kolom kosong = tidak diubah. GPU hanya berlaku kalau preset chip ini dipilih di tab Game.</small>
 </div>
 <div class="card"><b>Daftar chip</b><div id="clist"></div></div>
 </div>
@@ -79,155 +88,166 @@ function msg(t){$('st').innerHTML='<small>'+t+'</small>';}
 function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
 function c(v){return v.replace(/[^\x20-\x7E]/g,'').replace(/\|/g,'').trim();}
 function exec(cmd){
- return new Promise(function(res){
- var cb='cb_'+Date.now()+Math.floor(Math.random()*1e6);
- window[cb]=function(code,out,err){delete window[cb];res({code:code,out:out||'',err:err||''});};
- ksu.exec(cmd,'{}',cb);
- });
+return new Promise(function(res){
+var cb='cb_'+Date.now()+Math.floor(Math.random()*1e6);
+window[cb]=function(code,out,err){delete window[cb];res({code:code,out:out||'',err:err||''});};
+ksu.exec(cmd,'{}',cb);
+});
 }
 async function rd(f){
- var r=await exec('cat '+DIR+'/'+f+' 2>/dev/null');
- return r.out.split('\n').map(function(s){return s.trim();}).filter(function(s){return s&&s[0]!=='#';}).map(function(s){return s.split('|');});
+var r=await exec('cat '+DIR+'/'+f+' 2>/dev/null');
+return r.out.split('\n').map(function(s){return s.trim();}).filter(function(s){return s&&s[0]!=='#';}).map(function(s){return s.split('|');});
 }
 async function wr(f,rows){
- var t=rows.map(function(r){return r.join('|');}).join('\n')+'\n';
- return exec('mkdir -p '+DIR+' && echo '+btoa(t)+' | base64 -d > '+DIR+'/'+f);
+var t=rows.map(function(r){return r.join('|');}).join('\n')+'\n';
+return exec('mkdir -p '+DIR+' && echo '+btoa(t)+' | base64 -d > '+DIR+'/'+f);
 }
 async function sync(){
- var cfg=[];
- assigns.forEach(function(a){
- var p=profiles.filter(function(x){return x[0]===a[1];})[0];
- if(!p)return;
- var f=p.slice(1,10);
- while(f.length<9)f.push('');
- var ch=a[2]||'';
- if(ch==='-'){f[5]='';f[6]='';f[7]='';f[8]='';}
- else if(ch){
- var k=chips.filter(function(x){return x[0]===ch;})[0];
- if(k){f[5]=k[1]||'';f[6]=k[2]||'';f[7]=k[3]||'';f[8]=k[4]||'';}
- }
- cfg.push([a[0]].concat(f));
- });
- var r1=await wr('profiles.txt',profiles);
- var r2=await wr('assign.txt',assigns);
- var r3=await wr('config.txt',cfg);
- var r4=await wr('chips.txt',chips);
- msg(r1.code===0&&r2.code===0&&r3.code===0&&r4.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+(r3.err||r4.err));
+var cfg=[];
+assigns.forEach(function(a){
+var p=profiles.filter(function(x){return x[0]===a[1];})[0];
+if(!p)return;
+var f=p.slice(1,10);
+while(f.length<9)f.push('');
+f[9]='';f[10]='';
+var ch=a[2]||'';
+if(ch==='-'){f[5]='';f[6]='';f[7]='';f[8]='';}
+else if(ch){
+var k=chips.filter(function(x){return x[0]===ch;})[0];
+if(k){f[5]=k[1]||'';f[6]=k[2]||'';f[7]=k[3]||'';f[8]=k[4]||'';f[9]=k[5]||'';f[10]=k[6]||'';}
+}
+cfg.push([a[0]].concat(f));
+});
+var r1=await wr('profiles.txt',profiles);
+var r2=await wr('assign.txt',assigns);
+var r3=await wr('config.txt',cfg);
+var r4=await wr('chips.txt',chips);
+msg(r1.code===0&&r2.code===0&&r3.code===0&&r4.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+(r3.err||r4.err));
 }
 function tab(n){
- for(var i=1;i<=3;i++){
- $('p'+i).className=n==i?'':'hide';
- $('t'+i).className=n==i?'on':'off';
- }
+for(var i=1;i<=3;i++){
+$('p'+i).className=n==i?'':'hide';
+$('t'+i).className=n==i?'on':'off';
+}
 }
 function chipLabel(ch){
- if(!ch)return 'chip: ikuti profil';
- if(ch==='-')return 'chip: tanpa spoof';
- return 'chip: '+ch;
+if(!ch)return 'chip: ikuti profil';
+if(ch==='-')return 'chip: tanpa spoof';
+return 'chip: '+ch;
 }
 function render(){
- var s='';
- profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
- $('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
- s='<option value="">Ikuti profil</option><option value="-">Tanpa spoof chip</option>';
- chips.forEach(function(k){s+='<option value="'+e(k[0])+'">'+e(k[0])+'</option>';});
- $('csel').innerHTML=s;
- var h='';
- assigns.forEach(function(a,i){
- h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+' / '+e(chipLabel(a[2]||''))+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
- });
- $('alist').innerHTML=h||'<small>Belum ada game</small>';
- h='';
- profiles.forEach(function(p,i){
- h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+' / chip: '+e(p[6]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
- });
- $('plist').innerHTML=h||'<small>Belum ada profil</small>';
- h='';
- chips.forEach(function(k,i){
- h+='<div class="item"><span>'+e(k[0])+'<br><small>'+e(k[1]||'-')+' / '+e(k[2]||'-')+' / '+e(k[3]||'-')+' / '+e(k[4]||'-')+'</small></span><span><button class="sm" onclick="editC('+i+')">Edit</button><button class="sm del" onclick="delC('+i+')">Hapus</button></span></div>';
- });
- $('clist').innerHTML=h||'<small>Belum ada chip</small>';
+var s='';
+profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
+$('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
+s='<option value="">Ikuti profil</option><option value="-">Tanpa spoof chip</option>';
+chips.forEach(function(k){s+='<option value="'+e(k[0])+'">'+e(k[0])+'</option>';});
+$('csel').innerHTML=s;
+var h='';
+assigns.forEach(function(a,i){
+h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+' / '+e(chipLabel(a[2]||''))+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
+});
+$('alist').innerHTML=h||'<small>Belum ada game</small>';
+h='';
+profiles.forEach(function(p,i){
+h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+' / chip: '+e(p[6]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
+});
+$('plist').innerHTML=h||'<small>Belum ada profil</small>';
+h='';
+chips.forEach(function(k,i){
+h+='<div class="item"><span>'+e(k[0])+'<br><small>'+e(k[1]||'-')+' / '+e(k[2]||'-')+' / '+e(k[3]||'-')+' / '+e(k[4]||'-')+'<br>GPU: '+e(k[5]||'-')+' / '+e(k[6]||'-')+'</small></span><span><button class="sm" onclick="editC('+i+')">Edit</button><button class="sm del" onclick="delC('+i+')">Hapus</button></span></div>';
+});
+$('clist').innerHTML=h||'<small>Belum ada chip</small>';
 }
 async function assign(){
- var p=c($('pkg').value),pr=$('sel').value,ch=$('csel').value;
- if(!p){msg('package wajib diisi');return;}
- if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
- assigns=assigns.filter(function(a){return a[0]!==p;});
- assigns.push([p,pr,ch]);
- render();await sync();
+var p=c($('pkg').value),pr=$('sel').value,ch=$('csel').value;
+if(!p){msg('package wajib diisi');return;}
+if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
+assigns=assigns.filter(function(a){return a[0]!==p;});
+assigns.push([p,pr,ch]);
+render();await sync();
 }
 async function runA(i){
- var p=assigns[i][0].replace(/[^A-Za-z0-9._]/g,'');
- msg('menjalankan '+e(p)+'...');
- var r=await exec('am force-stop '+p+' && sleep 1 && monkey -p '+p+' -c android.intent.category.LAUNCHER 1');
- msg(r.code===0?'dibuka: '+e(p):'gagal: '+e(r.err||r.out));
+var p=assigns[i][0].replace(/[^A-Za-z0-9._]/g,'');
+msg('menjalankan '+e(p)+'...');
+var r=await exec('logcat -c; am force-stop '+p+' && sleep 1 && monkey -p '+p+' -c android.intent.category.LAUNCHER 1');
+msg(r.code===0?'dibuka: '+e(p)+'. Tunggu sampai lobby, lalu tap Cek log.':'gagal: '+e(r.err||r.out));
+}
+async function showLog(){
+$('lg').textContent='membaca log...';
+var r=await exec('logcat -d | grep ModelSpoof | tail -60');
+var t=r.out.trim();
+$('lg').textContent=t||'(kosong: belum ada baris ModelSpoof)';
 }
 async function delA(i){assigns.splice(i,1);render();await sync();}
 async function saveProf(){
- var n=c($('n').value);
- if(!n){msg('nama profil wajib diisi');return;}
- var row=[n,c($('model').value),c($('brand').value),c($('manu').value),c($('device').value),c($('product').value),c($('hw').value),c($('board').value),c($('soc').value),c($('socm').value)];
- profiles=profiles.filter(function(p){return p[0]!==n;});
- profiles.push(row);
- render();await sync();
+var n=c($('n').value);
+if(!n){msg('nama profil wajib diisi');return;}
+var row=[n,c($('model').value),c($('brand').value),c($('manu').value),c($('device').value),c($('product').value),c($('hw').value),c($('board').value),c($('soc').value),c($('socm').value)];
+profiles=profiles.filter(function(p){return p[0]!==n;});
+profiles.push(row);
+render();await sync();
 }
 function editP(i){
- var p=profiles[i];
- $('n').value=p[0]||'';$('model').value=p[1]||'';$('brand').value=p[2]||'';
- $('manu').value=p[3]||'';$('device').value=p[4]||'';$('product').value=p[5]||'';
- $('hw').value=p[6]||'';$('board').value=p[7]||'';$('soc').value=p[8]||'';$('socm').value=p[9]||'';
- tab(2);window.scrollTo(0,0);
+var p=profiles[i];
+$('n').value=p[0]||'';$('model').value=p[1]||'';$('brand').value=p[2]||'';
+$('manu').value=p[3]||'';$('device').value=p[4]||'';$('product').value=p[5]||'';
+$('hw').value=p[6]||'';$('board').value=p[7]||'';$('soc').value=p[8]||'';$('socm').value=p[9]||'';
+tab(2);window.scrollTo(0,0);
 }
 async function delP(i){
- var n=profiles[i][0];
- profiles.splice(i,1);
- assigns=assigns.filter(function(a){return a[1]!==n;});
- render();await sync();
+var n=profiles[i][0];
+profiles.splice(i,1);
+assigns=assigns.filter(function(a){return a[1]!==n;});
+render();await sync();
 }
 async function saveChip(){
- var n=c($('cn').value);
- if(!n||n==='-'){msg('nama chip wajib diisi');return;}
- var row=[n,c($('chw').value),c($('cboard').value),c($('csoc').value),c($('csocm').value)];
- chips=chips.filter(function(k){return k[0]!==n;});
- chips.push(row);
- render();await sync();
+var n=c($('cn').value);
+if(!n||n==='-'){msg('nama chip wajib diisi');return;}
+var row=[n,c($('chw').value),c($('cboard').value),c($('csoc').value),c($('csocm').value),c($('cgpu').value),c($('cgpuv').value)];
+chips=chips.filter(function(k){return k[0]!==n;});
+chips.push(row);
+render();await sync();
 }
 function editC(i){
- var k=chips[i];
- $('cn').value=k[0]||'';$('chw').value=k[1]||'';$('cboard').value=k[2]||'';
- $('csoc').value=k[3]||'';$('csocm').value=k[4]||'';
- tab(3);window.scrollTo(0,0);
+var k=chips[i];
+$('cn').value=k[0]||'';$('chw').value=k[1]||'';$('cboard').value=k[2]||'';
+$('csoc').value=k[3]||'';$('csocm').value=k[4]||'';$('cgpu').value=k[5]||'';$('cgpuv').value=k[6]||'';
+tab(3);window.scrollTo(0,0);
 }
 async function delC(i){
- var n=chips[i][0];
- chips.splice(i,1);
- assigns.forEach(function(a){if(a[2]===n)a[2]='';});
- render();await sync();
+var n=chips[i][0];
+chips.splice(i,1);
+assigns.forEach(function(a){if(a[2]===n)a[2]='';});
+render();await sync();
 }
 async function pkgs(){
- var r=await exec('pm list packages -3');
- var h='';
- r.out.split('\n').forEach(function(l){
- l=l.replace('package:','').trim();
- if(l)h+='<option value="'+e(l)+'">';
- });
- $('pkgs').innerHTML=h;
+var r=await exec('pm list packages -3');
+var h='';
+r.out.split('\n').forEach(function(l){
+l=l.replace('package:','').trim();
+if(l)h+='<option value="'+e(l)+'">';
+});
+$('pkgs').innerHTML=h;
 }
 async function init(){
- profiles=await rd('profiles.txt');
- assigns=await rd('assign.txt');
- chips=await rd('chips.txt');
- var dirty=false;
- if(!profiles.length){
- profiles=[['Infinix GT 50 Pro','X6891','INFINIX','INFINIX','Infinix-X6891','','','','','']];
- dirty=true;
- }
- if(!chips.length){
- chips=[['Snapdragon 8 Elite Gen 5','qcom','canoe','SM8850','QTI']];
- dirty=true;
- }
- if(dirty)await sync();
- render();pkgs();
+profiles=await rd('profiles.txt');
+assigns=await rd('assign.txt');
+chips=await rd('chips.txt');
+var dirty=false;
+if(!profiles.length){
+profiles=[['Infinix GT 50 Pro','X6891','INFINIX','INFINIX','Infinix-X6891','','','','','']];
+dirty=true;
+}
+if(!chips.length){
+chips=[['Snapdragon 8 Elite Gen 5','qcom','canoe','SM8850','QTI','Adreno (TM) 840','Qualcomm']];
+dirty=true;
+}
+chips.forEach(function(k){
+while(k.length<7)k.push('');
+if(k[0]==='Snapdragon 8 Elite Gen 5'&&!k[5]){k[5]='Adreno (TM) 840';k[6]='Qualcomm';dirty=true;}
+});
+if(dirty)await sync();
+render();pkgs();
 }
 init();
 </script></body></html>
