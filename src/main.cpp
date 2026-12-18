@@ -26,6 +26,8 @@ typedef void (*prop_cb_t)(void *, const char *, const char *, uint32_t);
 static std::map<std::string, std::string> g_props;
 static std::string g_cpu_path;
 static std::string g_gl_r, g_gl_v;
+static bool g_freq = false;
+static std::string g_freq_dir;
 
 static int (*orig_prop_get)(const char *, char *) = nullptr;
 static void (*orig_read_cb)(const void *, prop_cb_t, void *) = nullptr;
@@ -70,6 +72,24 @@ static bool interesting(const char *n) {
 
 static bool is_cpuinfo(const char *p) {
     return p && strcmp(p, "/proc/cpuinfo") == 0;
+}
+
+// Kalau path adalah cpuinfo_max_freq / cpuinfo_min_freq milik cpu0..cpu7,
+// kembalikan path file palsu di cache app. Kalau bukan, kembalikan nullptr.
+static const char *freq_path(const char *p, char *buf, size_t n) {
+    if (!g_freq || !p) return nullptr;
+    static const char pre[] = "/sys/devices/system/cpu/cpu";
+    if (strncmp(p, pre, sizeof(pre) - 1) != 0) return nullptr;
+    const char *q = p + sizeof(pre) - 1;
+    if (*q < '0' || *q > '7') return nullptr;
+    int core = *q - '0';
+    q++;
+    const char *kind = nullptr;
+    if (strcmp(q, "/cpufreq/cpuinfo_max_freq") == 0) kind = "fmax";
+    else if (strcmp(q, "/cpufreq/cpuinfo_min_freq") == 0) kind = "fmin";
+    else return nullptr;
+    snprintf(buf, n, "%s/cache/.%s%d.tmp", g_freq_dir.c_str(), kind, core);
+    return buf;
 }
 
 struct CbCtx { prop_cb_t cb; void *cookie; };
@@ -190,6 +210,11 @@ static int my_open(const char *p, int f, mode_t m) {
         log_once("OPEN", "cpuinfo", "dialihkan via open");
         return orig_open(g_cpu_path.c_str(), f, m);
     }
+    char fb[512];
+    if (const char *fp = freq_path(p, fb, sizeof(fb))) {
+        log_once("OPEN", "freq", "dialihkan via open");
+        return orig_open(fp, f, m);
+    }
     if (path_interesting(p)) log_once("OPEN", p, "via open");
     return orig_open(p, f, m);
 }
@@ -200,6 +225,11 @@ static int my_openat(int d, const char *p, int f, mode_t m) {
         log_once("OPEN", "cpuinfo", "dialihkan via openat");
         return orig_openat(d, g_cpu_path.c_str(), f, m);
     }
+    char fb[512];
+    if (const char *fp = freq_path(p, fb, sizeof(fb))) {
+        log_once("OPEN", "freq", "dialihkan via openat");
+        return orig_openat(d, fp, f, m);
+    }
     if (path_interesting(p)) log_once("OPEN", p, "via openat");
     return orig_openat(d, p, f, m);
 }
@@ -209,6 +239,11 @@ static FILE *my_fopen(const char *p, const char *m) {
     if (is_cpuinfo(p) && !g_cpu_path.empty()) {
         log_once("OPEN", "cpuinfo", "dialihkan via fopen");
         return orig_fopen(g_cpu_path.c_str(), m);
+    }
+    char fb[512];
+    if (const char *fp = freq_path(p, fb, sizeof(fb))) {
+        log_once("OPEN", "freq", "dialihkan via fopen");
+        return orig_fopen(fp, m);
     }
     if (path_interesting(p)) log_once("OPEN", p, "via fopen");
     return orig_fopen(p, m);
@@ -337,6 +372,45 @@ static std::string make_fake_cpuinfo(const std::string &dir, const std::vector<s
     return path;
 }
 
+// Frekuensi max per core (kHz) untuk chip yang kita kenal. Urutan cpu0..cpu7.
+// Angka dari ingatan, bisa dicocokkan lagi. Chip yang nggak ada di sini = nggak di-spoof.
+static bool freq_table(const std::string &soc, int *mx) {
+    static const int e5[8] = {3628800, 3628800, 3628800, 3628800, 3628800, 3628800, 4608000, 4608000};
+    static const int e1[8] = {3532800, 3532800, 3532800, 3532800, 3532800, 3532800, 4320000, 4320000};
+    static const int g1[8] = {1804800, 1804800, 1804800, 1804800, 2515200, 2515200, 2515200, 2995200};
+    const int *t = nullptr;
+    if (soc.compare(0, 6, "SM8850") == 0) t = e5;
+    else if (soc.compare(0, 6, "SM8750") == 0) t = e1;
+    else if (soc.compare(0, 6, "SM8450") == 0) t = g1;
+    if (!t) return false;
+    for (int i = 0; i < 8; i++) mx[i] = t[i];
+    return true;
+}
+
+// Bikin file palsu berisi frekuensi max dan min tiap core di folder cache app.
+static bool make_fake_freq(const std::string &dir, const std::vector<std::string> &f) {
+    if (dir.empty()) return false;
+    std::string soc = f.size() > 8 ? f[8] : "";
+    if (soc.empty()) return false;
+    int mx[8];
+    if (!freq_table(soc, mx)) return false;
+    std::string cache = dir + "/cache";
+    mkdir(cache.c_str(), 0771);
+    for (int i = 0; i < 8; i++) {
+        for (int k = 0; k < 2; k++) {
+            char path[512];
+            snprintf(path, sizeof(path), "%s/.%s%d.tmp", cache.c_str(), k == 0 ? "fmax" : "fmin", i);
+            std::ofstream o(path, std::ios::trunc);
+            if (!o) return false;
+            o << (k == 0 ? mx[i] : 307200) << "\n";
+            o.close();
+            chmod(path, 0644);
+        }
+    }
+    g_freq_dir = dir;
+    return true;
+}
+
 static void reg(zygisk::Api *api, dev_t dev, ino_t ino, const char *sym, void *nf, void **of) {
     api->pltHookRegister(dev, ino, sym, nf, of);
 }
@@ -418,15 +492,16 @@ public:
         }
         build_props(fields);
         g_cpu_path = make_fake_cpuinfo(data_dir, fields);
+        g_freq = make_fake_freq(data_dir, fields);
         if (fields.size() > 10) g_gl_r = fields[10];
         if (fields.size() > 11) g_gl_v = fields[11];
         int n = hook_all(api);
-        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d cpu=%d gpu=%d",
+        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d cpu=%d freq=%d gpu=%d",
              fields[0].c_str(), n, orig_prop_get != nullptr, orig_read_cb != nullptr,
              orig_glGetString != nullptr, orig_eglGetProcAddress != nullptr,
              orig_vkGetInstanceProcAddr != nullptr || orig_vkProps != nullptr,
              orig_open != nullptr || orig_openat != nullptr, orig_fopen != nullptr,
-             !g_cpu_path.empty(), !g_gl_r.empty());
+             !g_cpu_path.empty(), g_freq, !g_gl_r.empty());
     }
 
 private:
