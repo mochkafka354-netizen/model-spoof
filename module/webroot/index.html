@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Model Spoof</title>
+<style>
+body{margin:0;padding:16px;background:#111;color:#eee;font-family:sans-serif}
+h1{font-size:20px;margin:0 0 8px}
+.tabs{display:flex;gap:8px;margin:8px 0}
+.tabs button{flex:1}
+.card{background:#1b1b1f;padding:12px;border-radius:12px;margin:12px 0}
+input,select,button{width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:8px;border:1px solid #444;background:#222;color:#eee;font-size:14px}
+button{background:#5b4bff;border:0}
+button.on{background:#7a6cff}
+button.off{background:#2a2a36}
+button.sm{width:auto;padding:6px 12px;margin-left:6px}
+button.del{background:#933}
+.item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #333;font-size:13px;word-break:break-all}
+small{color:#999}
+.hide{display:none}
+</style></head><body>
+<h1>Model Spoof</h1>
+<div class="tabs">
+<button id="t1" class="on" onclick="tab(1)">Game</button>
+<button id="t2" class="off" onclick="tab(2)">Profil</button>
+</div>
+
+<div id="p1">
+<div class="card">
+<b>Pasang profil ke game</b>
+<input id="pkg" list="pkgs" placeholder="Package game" autocapitalize="none">
+<datalist id="pkgs"></datalist>
+<select id="sel"></select>
+<button onclick="assign()">Pasang</button>
+</div>
+<div class="card"><b>Game yang di-spoof</b><div id="alist"></div></div>
+</div>
+
+<div id="p2" class="hide">
+<div class="card">
+<b>Tambah / edit profil</b>
+<input id="n" placeholder="Nama profil (contoh: Samsung S26 Ultra)">
+<input id="model" placeholder="MODEL">
+<input id="brand" placeholder="BRAND">
+<input id="manu" placeholder="MANUFACTURER">
+<input id="device" placeholder="DEVICE">
+<input id="product" placeholder="PRODUCT (opsional)">
+<button onclick="saveProf()">Simpan profil</button>
+<small>Kolom kosong = tidak diubah.</small>
+</div>
+<div class="card"><b>Daftar profil</b><div id="plist"></div></div>
+</div>
+
+<div id="st"><small>siap</small></div>
+
+<script>
+var DIR='/data/adb/model_spoof';
+var profiles=[],assigns=[];
+function $(i){return document.getElementById(i);}
+function msg(t){$('st').innerHTML='<small>'+t+'</small>';}
+function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
+function c(v){return v.replace(/[^\x20-\x7E]/g,'').replace(/\|/g,'').trim();}
+function exec(cmd){
+  return new Promise(function(res){
+    var cb='cb_'+Date.now()+Math.floor(Math.random()*1e6);
+    window[cb]=function(code,out,err){delete window[cb];res({code:code,out:out||'',err:err||''});};
+    ksu.exec(cmd,'{}',cb);
+  });
+}
+async function rd(f){
+  var r=await exec('cat '+DIR+'/'+f+' 2>/dev/null');
+  return r.out.split('\n').map(function(s){return s.trim();}).filter(function(s){return s&&s[0]!=='#';}).map(function(s){return s.split('|');});
+}
+async function wr(f,rows){
+  var t=rows.map(function(r){return r.join('|');}).join('\n')+'\n';
+  return exec('mkdir -p '+DIR+' && echo '+btoa(t)+' | base64 -d > '+DIR+'/'+f);
+}
+async function sync(){
+  var cfg=[];
+  assigns.forEach(function(a){
+    var p=profiles.filter(function(x){return x[0]===a[1];})[0];
+    if(p)cfg.push([a[0]].concat(p.slice(1,6)));
+  });
+  var r1=await wr('profiles.txt',profiles);
+  var r2=await wr('assign.txt',assigns);
+  var r3=await wr('config.txt',cfg);
+  msg(r1.code===0&&r2.code===0&&r3.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+r3.err);
+}
+function tab(n){
+  $('p1').className=n==1?'':'hide';$('p2').className=n==2?'':'hide';
+  $('t1').className=n==1?'on':'off';$('t2').className=n==2?'on':'off';
+}
+function render(){
+  var s='';
+  profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
+  $('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
+  var h='';
+  assigns.forEach(function(a,i){
+    h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+'</small></span><button class="sm del" onclick="delA('+i+')">Hapus</button></div>';
+  });
+  $('alist').innerHTML=h||'<small>Belum ada game</small>';
+  h='';
+  profiles.forEach(function(p,i){
+    h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
+  });
+  $('plist').innerHTML=h||'<small>Belum ada profil</small>';
+}
+async function assign(){
+  var p=c($('pkg').value),pr=$('sel').value;
+  if(!p){msg('package wajib diisi');return;}
+  if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
+  assigns=assigns.filter(function(a){return a[0]!==p;});
+  assigns.push([p,pr]);
+  render();await sync();
+}
+async function delA(i){assigns.splice(i,1);render();await sync();}
+async function saveProf(){
+  var n=c($('n').value);
+  if(!n){msg('nama profil wajib diisi');return;}
+  var row=[n,c($('model').value),c($('brand').value),c($('manu').value),c($('device').value),c($('product').value)];
+  profiles=profiles.filter(function(p){return p[0]!==n;});
+  profiles.push(row);
+  render();await sync();
+}
+function editP(i){
+  var p=profiles[i];
+  $('n').value=p[0]||'';$('model').value=p[1]||'';$('brand').value=p[2]||'';
+  $('manu').value=p[3]||'';$('device').value=p[4]||'';$('product').value=p[5]||'';
+  window.scrollTo(0,0);
+}
+async function delP(i){
+  var n=profiles[i][0];
+  profiles.splice(i,1);
+  assigns=assigns.filter(function(a){return a[1]!==n;});
+  render();await sync();
+}
+async function pkgs(){
+  var r=await exec('pm list packages -3');
+  var h='';
+  r.out.split('\n').forEach(function(l){
+    l=l.replace('package:','').trim();
+    if(l)h+='<option value="'+e(l)+'">';
+  });
+  $('pkgs').innerHTML=h;
+}
+async function init(){
+  profiles=await rd('profiles.txt');
+  assigns=await rd('assign.txt');
+  if(!profiles.length){
+    profiles=[['Infinix GT 50 Pro','X6891','INFINIX','INFINIX','Infinix-X6891','']];
+    await sync();
+  }
+  render();pkgs();
+}
+init();
+</script></body></html>
