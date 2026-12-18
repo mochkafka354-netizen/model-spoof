@@ -178,12 +178,19 @@ static void *my_vkGetInstanceProcAddr(void *inst, const char *name) {
     return hook_lookup(name, r);
 }
 
+static bool path_interesting(const char *p) {
+    if (!p) return false;
+    return strstr(p, "kgsl") || strstr(p, "mali") || strstr(p, "soc0") ||
+           strstr(p, "/gpu") || strstr(p, "adreno") || strstr(p, "cpuinfo");
+}
+
 static int my_open(const char *p, int f, mode_t m) {
     if (!orig_open) return -1;
     if (is_cpuinfo(p) && !g_cpu_path.empty()) {
         log_once("OPEN", "cpuinfo", "dialihkan via open");
         return orig_open(g_cpu_path.c_str(), f, m);
     }
+    if (path_interesting(p)) log_once("OPEN", p, "via open");
     return orig_open(p, f, m);
 }
 
@@ -193,6 +200,7 @@ static int my_openat(int d, const char *p, int f, mode_t m) {
         log_once("OPEN", "cpuinfo", "dialihkan via openat");
         return orig_openat(d, g_cpu_path.c_str(), f, m);
     }
+    if (path_interesting(p)) log_once("OPEN", p, "via openat");
     return orig_openat(d, p, f, m);
 }
 
@@ -202,6 +210,7 @@ static FILE *my_fopen(const char *p, const char *m) {
         log_once("OPEN", "cpuinfo", "dialihkan via fopen");
         return orig_fopen(g_cpu_path.c_str(), m);
     }
+    if (path_interesting(p)) log_once("OPEN", p, "via fopen");
     return orig_fopen(p, m);
 }
 
@@ -296,6 +305,7 @@ static std::string make_fake_cpuinfo(const std::string &dir, const std::vector<s
     if (manu == "QTI") name = "Qualcomm Technologies, Inc ";
     else if (!manu.empty()) name = manu + " ";
     name += soc;
+    bool q = (manu == "QTI");
 
     std::string cache = dir + "/cache";
     mkdir(cache.c_str(), 0771);
@@ -306,6 +316,10 @@ static std::string make_fake_cpuinfo(const std::string &dir, const std::vector<s
     std::string out, line;
     while (std::getline(in, line)) {
         if (line.compare(0, 8, "Hardware") == 0) continue;
+        if (q && line.compare(0, 15, "CPU implementer") == 0) {
+            out += "CPU implementer\t: 0x51\n";
+            continue;
+        }
         out += line;
         out += "\n";
     }
