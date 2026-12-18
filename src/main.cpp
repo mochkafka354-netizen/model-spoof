@@ -329,6 +329,83 @@ static void build_props(const std::vector<std::string> &f) {
     if (!get(9).empty()) g_props["ro.soc.manufacturer"] = get(9);
 }
 
+// cpuinfo palsu Snapdragon 8 Elite Gen 5, ditiru persis dari file Hardware Spoof
+// (cpuinfo_snapdragon_8_elite_gen_5, 1830 byte). Baris Hardware ditambah belakangan.
+static const char *kCpuinfoSM8850 =
+    "Processor\t: AArch64 Processor rev 5 (aarch64)\n"
+    "processor\t: 0\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x803\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 1\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x803\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 2\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x803\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 3\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x803\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 4\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x802\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 5\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x802\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 6\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x802\n"
+    "CPU revision\t: 1\n"
+    "\n"
+    "processor\t: 7\n"
+    "BogoMIPS\t: 38.40\n"
+    "Features\t: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid sve sve2\n"
+    "CPU implementer\t: 0x51\n"
+    "CPU architecture: 8\n"
+    "CPU variant\t: 0xb\n"
+    "CPU part\t: 0x802\n"
+    "CPU revision\t: 1\n"
+    "\n";
+
 // Bikin salinan /proc/cpuinfo dengan baris Hardware diganti nama chip target.
 // Hasilnya ditulis ke folder cache app. Kosong = tidak ada yang di-spoof.
 static std::string make_fake_cpuinfo(const std::string &dir, const std::vector<std::string> &f) {
@@ -346,21 +423,26 @@ static std::string make_fake_cpuinfo(const std::string &dir, const std::vector<s
     mkdir(cache.c_str(), 0771);
     std::string path = cache + "/.cpuinfo.tmp";
 
-    std::ifstream in("/proc/cpuinfo");
-    if (!in) return "";
-    std::string out, line;
-    while (std::getline(in, line)) {
-        if (line.compare(0, 8, "Hardware") == 0) continue;
-        if (q && line.compare(0, 15, "CPU implementer") == 0) {
-            out += "CPU implementer\t: 0x51\n";
-            continue;
+    std::string out;
+    if (soc.compare(0, 6, "SM8850") == 0) {
+        out = kCpuinfoSM8850;
+    } else {
+        std::ifstream in("/proc/cpuinfo");
+        if (!in) return "";
+        std::string line;
+        while (std::getline(in, line)) {
+            if (line.compare(0, 8, "Hardware") == 0) continue;
+            if (q && line.compare(0, 15, "CPU implementer") == 0) {
+                out += "CPU implementer\t: 0x51\n";
+                continue;
+            }
+            out += line;
+            out += "\n";
         }
-        out += line;
-        out += "\n";
+        in.close();
+        while (out.size() >= 2 && out[out.size() - 1] == '\n' && out[out.size() - 2] == '\n')
+            out.pop_back();
     }
-    in.close();
-    while (out.size() >= 2 && out[out.size() - 1] == '\n' && out[out.size() - 2] == '\n')
-        out.pop_back();
     out += "Hardware\t: " + name + "\n";
 
     std::ofstream o(path, std::ios::trunc);
