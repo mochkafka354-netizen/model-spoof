@@ -1,9 +1,15 @@
 #include <jni.h>
 #include <unistd.h>
 #include <cstdint>
+#include <cstdio>
+#include <cstring>
 #include <fstream>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
+#include <sys/sysmacros.h>
+#include <sys/types.h>
 #include <android/log.h>
 #include "zygisk.hpp"
 
@@ -11,6 +17,21 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 
 static const char *CONFIG_PATH = "/data/adb/model_spoof/config.txt";
+
+static std::map<std::string, std::string> g_props;
+static int (*orig_prop_get)(const char *, char *) = nullptr;
+
+static int my_prop_get(const char *name, char *value) {
+    if (name && value) {
+        auto it = g_props.find(name);
+        if (it != g_props.end()) {
+            strncpy(value, it->second.c_str(), 91);
+            value[91] = '\0';
+            return (int) strlen(value);
+        }
+    }
+    return orig_prop_get ? orig_prop_get(name, value) : 0;
+}
 
 static bool write_all(int fd, const void *b, size_t n) {
     const char *p = (const char *) b;
@@ -69,6 +90,50 @@ static void companion_handler(int fd) {
     send_str(fd, result);
 }
 
+static void put_product(const char *suffix, const std::string &v) {
+    if (v.empty()) return;
+    const char *parts[] = {"", "system.", "vendor.", "odm.", "product."};
+    for (auto p : parts) g_props[std::string("ro.product.") + p + suffix] = v;
+}
+
+static void build_props(const std::vector<std::string> &f) {
+    auto get = [&](size_t i) -> std::string { return i < f.size() ? f[i] : std::string(); };
+    put_product("model", get(1));
+    put_product("brand", get(2));
+    put_product("manufacturer", get(3));
+    put_product("device", get(4));
+    put_product("name", get(5));
+    if (!get(4).empty()) g_props["ro.build.product"] = get(4);
+    if (!get(6).empty()) g_props["ro.hardware"] = get(6);
+    if (!get(7).empty()) {
+        g_props["ro.product.board"] = get(7);
+        g_props["ro.board.platform"] = get(7);
+    }
+    if (!get(8).empty()) g_props["ro.soc.model"] = get(8);
+    if (!get(9).empty()) g_props["ro.soc.manufacturer"] = get(9);
+}
+
+static int hook_all(zygisk::Api *api) {
+    FILE *fp = fopen("/proc/self/maps", "r");
+    if (!fp) return 0;
+    std::set<std::pair<dev_t, ino_t>> seen;
+    char line[512];
+    while (fgets(line, sizeof(line), fp)) {
+        unsigned long s, e, off, ino;
+        unsigned maj, mnr;
+        char perms[8];
+        if (sscanf(line, "%lx-%lx %7s %lx %x:%x %lu", &s, &e, perms, &off, &maj, &mnr, &ino) != 7) continue;
+        if (ino == 0) continue;
+        dev_t dev = makedev(maj, mnr);
+        if (!seen.insert({dev, (ino_t) ino}).second) continue;
+        api->pltHookRegister(dev, (ino_t) ino, "__system_property_get",
+                             (void *) my_prop_get, (void **) &orig_prop_get);
+    }
+    fclose(fp);
+    if (!api->pltHookCommit()) LOGI("pltHookCommit gagal");
+    return (int) seen.size();
+}
+
 class ModelSpoof : public zygisk::ModuleBase {
 public:
     void onLoad(zygisk::Api *api, JNIEnv *env) override {
@@ -109,7 +174,9 @@ public:
             jstring s = env->NewStringUTF(fields[idx].c_str());
             env->SetStaticObjectField(build, fid, s);
         }
-        LOGI("spoof dipasang untuk %s", fields[0].c_str());
+        build_props(fields);
+        int n = hook_all(api);
+        LOGI("spoof dipasang untuk %s, hook prop di %d lib", fields[0].c_str(), n);
     }
 
 private:
