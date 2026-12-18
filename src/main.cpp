@@ -1,5 +1,7 @@
 #include <jni.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <fcntl.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -23,6 +25,44 @@ typedef void (*prop_cb_t)(void *, const char *, const char *, uint32_t);
 static std::map<std::string, std::string> g_props;
 static int (*orig_prop_get)(const char *, char *) = nullptr;
 static void (*orig_read_cb)(const void *, prop_cb_t, void *) = nullptr;
+static const unsigned char *(*orig_glGetString)(unsigned int) = nullptr;
+static void *(*orig_eglGetProcAddress)(const char *) = nullptr;
+static void *(*orig_vkGetInstanceProcAddr)(void *, const char *) = nullptr;
+static void (*orig_vkProps)(void *, void *) = nullptr;
+static void (*orig_vkProps2)(void *, void *) = nullptr;
+static void (*orig_vkProps2KHR)(void *, void *) = nullptr;
+static int (*orig_open)(const char *, int, mode_t) = nullptr;
+static int (*orig_openat)(int, const char *, int, mode_t) = nullptr;
+static FILE *(*orig_fopen)(const char *, const char *) = nullptr;
+
+static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+static char g_seen[96][64];
+static int g_seen_n = 0;
+
+static void log_once(const char *kind, const char *what, const char *extra) {
+    char key[64];
+    snprintf(key, sizeof(key), "%s %s", kind, what ? what : "?");
+    bool added = false;
+    pthread_mutex_lock(&g_mu);
+    bool found = false;
+    for (int i = 0; i < g_seen_n; i++) {
+        if (strcmp(g_seen[i], key) == 0) { found = true; break; }
+    }
+    if (!found && g_seen_n < 96) {
+        strncpy(g_seen[g_seen_n], key, 63);
+        g_seen[g_seen_n][63] = '\0';
+        g_seen_n++;
+        added = true;
+    }
+    pthread_mutex_unlock(&g_mu);
+    if (added) LOGI("%s %s", key, extra ? extra : "");
+}
+
+static bool interesting(const char *n) {
+    if (!n) return false;
+    return strncmp(n, "glGetString", 11) == 0 ||
+           strncmp(n, "vkGetPhysicalDeviceProperties", 29) == 0;
+}
 
 struct CbCtx { prop_cb_t cb; void *cookie; };
 
@@ -51,6 +91,54 @@ static void my_read_cb(const void *pi, prop_cb_t cb, void *cookie) {
     if (!orig_read_cb) return;
     CbCtx x{cb, cookie};
     orig_read_cb(pi, wrap_cb, &x);
+}
+
+static const unsigned char *my_glGetString(unsigned int name) {
+    const unsigned char *r = orig_glGetString ? orig_glGetString(name) : nullptr;
+    if (name == 0x1F01) log_once("QUERY", "GL_RENDERER", (const char *) r);
+    else if (name == 0x1F00) log_once("QUERY", "GL_VENDOR", (const char *) r);
+    else if (name == 0x1F02) log_once("QUERY", "GL_VERSION", (const char *) r);
+    return r;
+}
+
+static void *my_eglGetProcAddress(const char *name) {
+    if (interesting(name)) log_once("LOOKUP", name, "via eglGetProcAddress");
+    return orig_eglGetProcAddress ? orig_eglGetProcAddress(name) : nullptr;
+}
+
+static void *my_vkGetInstanceProcAddr(void *inst, const char *name) {
+    if (interesting(name)) log_once("LOOKUP", name, "via vkGetInstanceProcAddr");
+    return orig_vkGetInstanceProcAddr ? orig_vkGetInstanceProcAddr(inst, name) : nullptr;
+}
+
+static void my_vkProps(void *d, void *p) {
+    log_once("QUERY", "VULKAN_PROPERTIES", "dipanggil");
+    if (orig_vkProps) orig_vkProps(d, p);
+}
+
+static void my_vkProps2(void *d, void *p) {
+    log_once("QUERY", "VULKAN_PROPERTIES2", "dipanggil");
+    if (orig_vkProps2) orig_vkProps2(d, p);
+}
+
+static void my_vkProps2KHR(void *d, void *p) {
+    log_once("QUERY", "VULKAN_PROPERTIES2KHR", "dipanggil");
+    if (orig_vkProps2KHR) orig_vkProps2KHR(d, p);
+}
+
+static int my_open(const char *p, int f, mode_t m) {
+    if (p && strstr(p, "cpuinfo")) log_once("OPEN", "cpuinfo", "via open");
+    return orig_open ? orig_open(p, f, m) : -1;
+}
+
+static int my_openat(int d, const char *p, int f, mode_t m) {
+    if (p && strstr(p, "cpuinfo")) log_once("OPEN", "cpuinfo", "via openat");
+    return orig_openat ? orig_openat(d, p, f, m) : -1;
+}
+
+static FILE *my_fopen(const char *p, const char *m) {
+    if (p && strstr(p, "cpuinfo")) log_once("OPEN", "cpuinfo", "via fopen");
+    return orig_fopen ? orig_fopen(p, m) : nullptr;
 }
 
 static bool write_all(int fd, const void *b, size_t n) {
@@ -133,6 +221,10 @@ static void build_props(const std::vector<std::string> &f) {
     if (!get(9).empty()) g_props["ro.soc.manufacturer"] = get(9);
 }
 
+static void reg(zygisk::Api *api, dev_t dev, ino_t ino, const char *sym, void *nf, void **of) {
+    api->pltHookRegister(dev, ino, sym, nf, of);
+}
+
 static int hook_all(zygisk::Api *api) {
     FILE *fp = fopen("/proc/self/maps", "r");
     if (!fp) return 0;
@@ -146,10 +238,18 @@ static int hook_all(zygisk::Api *api) {
         if (ino == 0) continue;
         dev_t dev = makedev(maj, mnr);
         if (!seen.insert({dev, (ino_t) ino}).second) continue;
-        api->pltHookRegister(dev, (ino_t) ino, "__system_property_get",
-                             (void *) my_prop_get, (void **) &orig_prop_get);
-        api->pltHookRegister(dev, (ino_t) ino, "__system_property_read_callback",
-                             (void *) my_read_cb, (void **) &orig_read_cb);
+        ino_t i = (ino_t) ino;
+        reg(api, dev, i, "__system_property_get", (void *) my_prop_get, (void **) &orig_prop_get);
+        reg(api, dev, i, "__system_property_read_callback", (void *) my_read_cb, (void **) &orig_read_cb);
+        reg(api, dev, i, "glGetString", (void *) my_glGetString, (void **) &orig_glGetString);
+        reg(api, dev, i, "eglGetProcAddress", (void *) my_eglGetProcAddress, (void **) &orig_eglGetProcAddress);
+        reg(api, dev, i, "vkGetInstanceProcAddr", (void *) my_vkGetInstanceProcAddr, (void **) &orig_vkGetInstanceProcAddr);
+        reg(api, dev, i, "vkGetPhysicalDeviceProperties", (void *) my_vkProps, (void **) &orig_vkProps);
+        reg(api, dev, i, "vkGetPhysicalDeviceProperties2", (void *) my_vkProps2, (void **) &orig_vkProps2);
+        reg(api, dev, i, "vkGetPhysicalDeviceProperties2KHR", (void *) my_vkProps2KHR, (void **) &orig_vkProps2KHR);
+        reg(api, dev, i, "open", (void *) my_open, (void **) &orig_open);
+        reg(api, dev, i, "openat", (void *) my_openat, (void **) &orig_openat);
+        reg(api, dev, i, "fopen", (void *) my_fopen, (void **) &orig_fopen);
     }
     fclose(fp);
     if (!api->pltHookCommit()) LOGI("pltHookCommit gagal");
@@ -198,8 +298,11 @@ public:
         }
         build_props(fields);
         int n = hook_all(api);
-        LOGI("spoof dipasang untuk %s, hook prop di %d lib, get=%d cb=%d",
-             fields[0].c_str(), n, orig_prop_get != nullptr, orig_read_cb != nullptr);
+        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d",
+             fields[0].c_str(), n, orig_prop_get != nullptr, orig_read_cb != nullptr,
+             orig_glGetString != nullptr, orig_eglGetProcAddress != nullptr,
+             orig_vkGetInstanceProcAddr != nullptr || orig_vkProps != nullptr,
+             orig_open != nullptr || orig_openat != nullptr, orig_fopen != nullptr);
     }
 
 private:
