@@ -1,0 +1,6 @@
+id=model_spoof
+name=Model Spoof
+version=1.0
+versionCode=1
+author=model-spoof
+description=Ganti Build.MODEL/BRAND/MANUFACTURER/DEVICE/PRODUCT per-app. Chip tidak diubah. Butuh Zygisk.
