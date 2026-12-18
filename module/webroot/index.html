@@ -95,7 +95,7 @@ function render(){
   $('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
   var h='';
   assigns.forEach(function(a,i){
-    h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+'</small></span><button class="sm del" onclick="delA('+i+')">Hapus</button></div>';
+    h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
   });
   $('alist').innerHTML=h||'<small>Belum ada game</small>';
   h='';
@@ -111,6 +111,12 @@ async function assign(){
   assigns=assigns.filter(function(a){return a[0]!==p;});
   assigns.push([p,pr]);
   render();await sync();
+}
+async function runA(i){
+  var p=assigns[i][0].replace(/[^A-Za-z0-9._]/g,'');
+  msg('menjalankan '+e(p)+'...');
+  var r=await exec('am force-stop '+p+' && sleep 1 && monkey -p '+p+' -c android.intent.category.LAUNCHER 1');
+  msg(r.code===0?'dibuka: '+e(p):'gagal: '+e(r.err||r.out));
 }
 async function delA(i){assigns.splice(i,1);render();await sync();}
 async function saveProf(){
