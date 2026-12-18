@@ -12,6 +12,7 @@
 #include <vector>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
+#include <sys/stat.h>
 #include <android/log.h>
 #include "zygisk.hpp"
 
@@ -23,6 +24,8 @@ static const char *CONFIG_PATH = "/data/adb/model_spoof/config.txt";
 typedef void (*prop_cb_t)(void *, const char *, const char *, uint32_t);
 
 static std::map<std::string, std::string> g_props;
+static std::string g_cpu_path;
+
 static int (*orig_prop_get)(const char *, char *) = nullptr;
 static void (*orig_read_cb)(const void *, prop_cb_t, void *) = nullptr;
 static const unsigned char *(*orig_glGetString)(unsigned int) = nullptr;
@@ -62,6 +65,10 @@ static bool interesting(const char *n) {
     if (!n) return false;
     return strncmp(n, "glGetString", 11) == 0 ||
            strncmp(n, "vkGetPhysicalDeviceProperties", 29) == 0;
+}
+
+static bool is_cpuinfo(const char *p) {
+    return p && strcmp(p, "/proc/cpuinfo") == 0;
 }
 
 struct CbCtx { prop_cb_t cb; void *cookie; };
@@ -127,18 +134,30 @@ static void my_vkProps2KHR(void *d, void *p) {
 }
 
 static int my_open(const char *p, int f, mode_t m) {
-    if (p && strstr(p, "cpuinfo")) log_once("OPEN", "cpuinfo", "via open");
-    return orig_open ? orig_open(p, f, m) : -1;
+    if (!orig_open) return -1;
+    if (is_cpuinfo(p) && !g_cpu_path.empty()) {
+        log_once("OPEN", "cpuinfo", "dialihkan via open");
+        return orig_open(g_cpu_path.c_str(), f, m);
+    }
+    return orig_open(p, f, m);
 }
 
 static int my_openat(int d, const char *p, int f, mode_t m) {
-    if (p && strstr(p, "cpuinfo")) log_once("OPEN", "cpuinfo", "via openat");
-    return orig_openat ? orig_openat(d, p, f, m) : -1;
+    if (!orig_openat) return -1;
+    if (is_cpuinfo(p) && !g_cpu_path.empty()) {
+        log_once("OPEN", "cpuinfo", "dialihkan via openat");
+        return orig_openat(d, g_cpu_path.c_str(), f, m);
+    }
+    return orig_openat(d, p, f, m);
 }
 
 static FILE *my_fopen(const char *p, const char *m) {
-    if (p && strstr(p, "cpuinfo")) log_once("OPEN", "cpuinfo", "via fopen");
-    return orig_fopen ? orig_fopen(p, m) : nullptr;
+    if (!orig_fopen) return nullptr;
+    if (is_cpuinfo(p) && !g_cpu_path.empty()) {
+        log_once("OPEN", "cpuinfo", "dialihkan via fopen");
+        return orig_fopen(g_cpu_path.c_str(), m);
+    }
+    return orig_fopen(p, m);
 }
 
 static bool write_all(int fd, const void *b, size_t n) {
@@ -221,6 +240,44 @@ static void build_props(const std::vector<std::string> &f) {
     if (!get(9).empty()) g_props["ro.soc.manufacturer"] = get(9);
 }
 
+// Bikin salinan /proc/cpuinfo dengan baris Hardware diganti nama chip target.
+// Hasilnya ditulis ke folder cache app. Kosong = tidak ada yang di-spoof.
+static std::string make_fake_cpuinfo(const std::string &dir, const std::vector<std::string> &f) {
+    if (dir.empty()) return "";
+    std::string soc = f.size() > 8 ? f[8] : "";
+    std::string manu = f.size() > 9 ? f[9] : "";
+    if (soc.empty()) return "";
+    std::string name;
+    if (manu == "QTI") name = "Qualcomm Technologies, Inc ";
+    else if (!manu.empty()) name = manu + " ";
+    name += soc;
+
+    std::string cache = dir + "/cache";
+    mkdir(cache.c_str(), 0771);
+    std::string path = cache + "/.cpuinfo.tmp";
+
+    std::ifstream in("/proc/cpuinfo");
+    if (!in) return "";
+    std::string out, line;
+    while (std::getline(in, line)) {
+        if (line.compare(0, 8, "Hardware") == 0) continue;
+        out += line;
+        out += "\n";
+    }
+    in.close();
+    while (out.size() >= 2 && out[out.size() - 1] == '\n' && out[out.size() - 2] == '\n')
+        out.pop_back();
+    out += "Hardware\t: " + name + "\n";
+
+    std::ofstream o(path, std::ios::trunc);
+    if (!o) return "";
+    o << out;
+    o.close();
+    if (!o.good() && access(path.c_str(), R_OK) != 0) return "";
+    chmod(path.c_str(), 0644);
+    return path;
+}
+
 static void reg(zygisk::Api *api, dev_t dev, ino_t ino, const char *sym, void *nf, void **of) {
     api->pltHookRegister(dev, ino, sym, nf, of);
 }
@@ -279,6 +336,10 @@ public:
         close(fd);
         if (!ok || line.empty()) { unload(); return; }
         fields = split(line, '|');
+        if (args->app_data_dir) {
+            const char *d = env->GetStringUTFChars(args->app_data_dir, nullptr);
+            if (d) { data_dir = d; env->ReleaseStringUTFChars(args->app_data_dir, d); }
+        }
         active = true;
     }
 
@@ -297,12 +358,14 @@ public:
             env->SetStaticObjectField(build, fid, s);
         }
         build_props(fields);
+        g_cpu_path = make_fake_cpuinfo(data_dir, fields);
         int n = hook_all(api);
-        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d",
+        LOGI("spoof dipasang untuk %s, hook di %d lib, get=%d cb=%d gl=%d egl=%d vk=%d open=%d fopen=%d cpu=%d",
              fields[0].c_str(), n, orig_prop_get != nullptr, orig_read_cb != nullptr,
              orig_glGetString != nullptr, orig_eglGetProcAddress != nullptr,
              orig_vkGetInstanceProcAddr != nullptr || orig_vkProps != nullptr,
-             orig_open != nullptr || orig_openat != nullptr, orig_fopen != nullptr);
+             orig_open != nullptr || orig_openat != nullptr, orig_fopen != nullptr,
+             !g_cpu_path.empty());
     }
 
 private:
@@ -310,7 +373,7 @@ private:
     JNIEnv *env = nullptr;
     bool active = false;
     std::vector<std::string> fields;
-
+    std::string data_dir;
     void unload() { api->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY); }
 };
 
