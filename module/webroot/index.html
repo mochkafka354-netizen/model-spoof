@@ -17,18 +17,23 @@ button.del{background:#933}
 .item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #333;font-size:13px;word-break:break-all}
 small{color:#999}
 .hide{display:none}
+label{font-size:12px;color:#aaa}
 </style></head><body>
 <h1>Model Spoof</h1>
 <div class="tabs">
 <button id="t1" class="on" onclick="tab(1)">Game</button>
 <button id="t2" class="off" onclick="tab(2)">Profil</button>
+<button id="t3" class="off" onclick="tab(3)">Chip</button>
 </div>
 <div id="p1">
 <div class="card">
 <b>Pasang profil ke game</b>
 <input id="pkg" list="pkgs" placeholder="Package game" autocapitalize="none">
 <datalist id="pkgs"></datalist>
+<label>Profil HP</label>
 <select id="sel"></select>
+<label>Chipset</label>
+<select id="csel"></select>
 <button onclick="assign()">Pasang</button>
 </div>
 <div class="card"><b>Game yang di-spoof</b><div id="alist"></div></div>
@@ -42,7 +47,7 @@ small{color:#999}
 <input id="manu" placeholder="MANUFACTURER">
 <input id="device" placeholder="DEVICE">
 <input id="product" placeholder="PRODUCT (opsional)">
-<b>Chip (opsional)</b>
+<b>Chip bawaan profil (opsional)</b>
 <input id="hw" placeholder="HARDWARE">
 <input id="board" placeholder="BOARD">
 <input id="soc" placeholder="SOC_MODEL">
@@ -52,10 +57,23 @@ small{color:#999}
 </div>
 <div class="card"><b>Daftar profil</b><div id="plist"></div></div>
 </div>
+<div id="p3" class="hide">
+<div class="card">
+<b>Tambah / edit preset chip</b>
+<input id="cn" placeholder="Nama chip (contoh: Snapdragon 8 Elite Gen 5)">
+<input id="chw" placeholder="HARDWARE">
+<input id="cboard" placeholder="BOARD">
+<input id="csoc" placeholder="SOC_MODEL">
+<input id="csocm" placeholder="SOC_MANUFACTURER">
+<button onclick="saveChip()">Simpan chip</button>
+<small>Kolom kosong = tidak diubah.</small>
+</div>
+<div class="card"><b>Daftar chip</b><div id="clist"></div></div>
+</div>
 <div id="st"><small>siap</small></div>
 <script>
 var DIR='/data/adb/model_spoof';
-var profiles=[],assigns=[];
+var profiles=[],assigns=[],chips=[];
 function $(i){return document.getElementById(i);}
 function msg(t){$('st').innerHTML='<small>'+t+'</small>';}
 function e(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');}
@@ -79,28 +97,44 @@ async function sync(){
  var cfg=[];
  assigns.forEach(function(a){
  var p=profiles.filter(function(x){return x[0]===a[1];})[0];
- if(p){
+ if(!p)return;
  var f=p.slice(1,10);
  while(f.length<9)f.push('');
- cfg.push([a[0]].concat(f));
+ var ch=a[2]||'';
+ if(ch==='-'){f[5]='';f[6]='';f[7]='';f[8]='';}
+ else if(ch){
+ var k=chips.filter(function(x){return x[0]===ch;})[0];
+ if(k){f[5]=k[1]||'';f[6]=k[2]||'';f[7]=k[3]||'';f[8]=k[4]||'';}
  }
+ cfg.push([a[0]].concat(f));
  });
  var r1=await wr('profiles.txt',profiles);
  var r2=await wr('assign.txt',assigns);
  var r3=await wr('config.txt',cfg);
- msg(r1.code===0&&r2.code===0&&r3.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+r3.err);
+ var r4=await wr('chips.txt',chips);
+ msg(r1.code===0&&r2.code===0&&r3.code===0&&r4.code===0?'tersimpan. Tutup paksa game lalu buka lagi.':'gagal: '+(r3.err||r4.err));
 }
 function tab(n){
- $('p1').className=n==1?'':'hide';$('p2').className=n==2?'':'hide';
- $('t1').className=n==1?'on':'off';$('t2').className=n==2?'on':'off';
+ for(var i=1;i<=3;i++){
+ $('p'+i).className=n==i?'':'hide';
+ $('t'+i).className=n==i?'on':'off';
+ }
+}
+function chipLabel(ch){
+ if(!ch)return 'chip: ikuti profil';
+ if(ch==='-')return 'chip: tanpa spoof';
+ return 'chip: '+ch;
 }
 function render(){
  var s='';
  profiles.forEach(function(p){s+='<option value="'+e(p[0])+'">'+e(p[0])+'</option>';});
  $('sel').innerHTML=s||'<option>(buat profil dulu)</option>';
+ s='<option value="">Ikuti profil</option><option value="-">Tanpa spoof chip</option>';
+ chips.forEach(function(k){s+='<option value="'+e(k[0])+'">'+e(k[0])+'</option>';});
+ $('csel').innerHTML=s;
  var h='';
  assigns.forEach(function(a,i){
- h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
+ h+='<div class="item"><span>'+e(a[0])+'<br><small>'+e(a[1])+' / '+e(chipLabel(a[2]||''))+'</small></span><span><button class="sm" onclick="runA('+i+')">Run</button><button class="sm del" onclick="delA('+i+')">Hapus</button></span></div>';
  });
  $('alist').innerHTML=h||'<small>Belum ada game</small>';
  h='';
@@ -108,13 +142,18 @@ function render(){
  h+='<div class="item"><span>'+e(p[0])+'<br><small>'+e(p[1]||'-')+' / '+e(p[2]||'-')+' / chip: '+e(p[6]||'-')+'</small></span><span><button class="sm" onclick="editP('+i+')">Edit</button><button class="sm del" onclick="delP('+i+')">Hapus</button></span></div>';
  });
  $('plist').innerHTML=h||'<small>Belum ada profil</small>';
+ h='';
+ chips.forEach(function(k,i){
+ h+='<div class="item"><span>'+e(k[0])+'<br><small>'+e(k[1]||'-')+' / '+e(k[2]||'-')+' / '+e(k[3]||'-')+' / '+e(k[4]||'-')+'</small></span><span><button class="sm" onclick="editC('+i+')">Edit</button><button class="sm del" onclick="delC('+i+')">Hapus</button></span></div>';
+ });
+ $('clist').innerHTML=h||'<small>Belum ada chip</small>';
 }
 async function assign(){
- var p=c($('pkg').value),pr=$('sel').value;
+ var p=c($('pkg').value),pr=$('sel').value,ch=$('csel').value;
  if(!p){msg('package wajib diisi');return;}
  if(!profiles.some(function(x){return x[0]===pr;})){msg('pilih profil dulu');return;}
  assigns=assigns.filter(function(a){return a[0]!==p;});
- assigns.push([p,pr]);
+ assigns.push([p,pr,ch]);
  render();await sync();
 }
 async function runA(i){
@@ -145,6 +184,26 @@ async function delP(i){
  assigns=assigns.filter(function(a){return a[1]!==n;});
  render();await sync();
 }
+async function saveChip(){
+ var n=c($('cn').value);
+ if(!n||n==='-'){msg('nama chip wajib diisi');return;}
+ var row=[n,c($('chw').value),c($('cboard').value),c($('csoc').value),c($('csocm').value)];
+ chips=chips.filter(function(k){return k[0]!==n;});
+ chips.push(row);
+ render();await sync();
+}
+function editC(i){
+ var k=chips[i];
+ $('cn').value=k[0]||'';$('chw').value=k[1]||'';$('cboard').value=k[2]||'';
+ $('csoc').value=k[3]||'';$('csocm').value=k[4]||'';
+ tab(3);window.scrollTo(0,0);
+}
+async function delC(i){
+ var n=chips[i][0];
+ chips.splice(i,1);
+ assigns.forEach(function(a){if(a[2]===n)a[2]='';});
+ render();await sync();
+}
 async function pkgs(){
  var r=await exec('pm list packages -3');
  var h='';
@@ -157,10 +216,17 @@ async function pkgs(){
 async function init(){
  profiles=await rd('profiles.txt');
  assigns=await rd('assign.txt');
+ chips=await rd('chips.txt');
+ var dirty=false;
  if(!profiles.length){
  profiles=[['Infinix GT 50 Pro','X6891','INFINIX','INFINIX','Infinix-X6891','','','','','']];
- await sync();
+ dirty=true;
  }
+ if(!chips.length){
+ chips=[['Snapdragon 8 Elite Gen 5','qcom','canoe','SM8850','QTI']];
+ dirty=true;
+ }
+ if(dirty)await sync();
  render();pkgs();
 }
 init();
